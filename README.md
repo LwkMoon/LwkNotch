@@ -17,11 +17,35 @@ edge.
 - **Media controls:** album art, title, artist, progress and play/pause/next/
   previous for Spotify, browsers, VLC… anything Windows can control.
 - **Live activity:** a small album thumbnail and sound-wave while music plays.
+- **Volume & brightness:** changes show in the notch, and Windows' own pop-up
+  is hidden so you never see both. If LWK Notch closes or crashes, a tiny
+  watchdog brings Windows' pop-up straight back.
+- **Status pop-ups:** charging / unplugged / low battery, Caps Lock on/off,
+  Bluetooth device connected/disconnected.
+- **Privacy dots:** orange while an app uses your microphone, green for the
+  camera, with a pop-up naming the app.
+- **Claude Code alerts:** the notch drops down when Claude needs your input or
+  finishes a turn (with the start of its reply). Click to jump to the window
+  it's running in. Turn on from the tray menu → *Claude Code alerts*.
 - **Glass or solid:** blurred dark glass by default, solid black for weak GPUs.
 - **Light:** a single native exe, event-driven, ~0% CPU when idle.
 
-See [PLAN.md](PLAN.md) for the roadmap (system HUDs, Claude Code alerts, AI
-usage, clipboard history, GitHub contributions, and more).
+See [PLAN.md](PLAN.md) for the roadmap (AI usage, clipboard history, GitHub
+contributions, file shelf, timers and more).
+
+## Claude Code alerts
+
+Tray menu → **Claude Code alerts** adds two hooks to `~/.claude/settings.json`
+(a backup of the original is saved next to it). Or from a terminal:
+
+```powershell
+lwknotch.exe setup-claude            # add the hooks
+lwknotch.exe setup-claude --remove   # remove them
+```
+
+Claude Code then runs `lwknotch.exe hook` when it needs you (`Notification`)
+or finishes (`Stop`). The alert for a finished turn is skipped if you're
+already looking at that window.
 
 ## Build
 
@@ -56,6 +80,22 @@ reloaded automatically when you save it.
 | `animation_speed` | `1.0` | Animation speed multiplier |
 | `show_visualizer` | `true` | Sound-wave animation while music plays |
 | `ignored_apps` | `[]` | Process names that never hide the notch, e.g. `"Rainmeter.exe"` |
+| `volume_hud` / `brightness_hud` | `true` | Show volume / brightness changes |
+| `hide_system_osd` | `true` | Hide Windows' own volume pop-up (Windows 10) |
+| `hud_duration_ms` | `1600` | How long pop-ups stay |
+| `battery_alerts` | `true` | Charging / unplugged / low-battery pop-ups |
+| `low_battery_percent` | `20` | Level that counts as low (also warns at 10%) |
+| `caps_lock_hud` | `true` | Caps Lock pop-up (restart to apply) |
+| `bluetooth_hud` | `true` | Bluetooth connect/disconnect pop-ups |
+| `privacy_indicators` | `true` | Mic / camera dots and pop-ups |
+| `agent_alerts` | `true` | Claude Code alerts |
+| `agent_alert_on_finish` | `true` | Also alert when Claude finishes a turn |
+| `agent_alert_duration_ms` | `7000` | How long an alert stays |
+
+## Debugging
+
+Set `LWKNOTCH_LOG=1` before starting and events are written to
+`%TEMP%\lwknotch.log`.
 
 ## License
 

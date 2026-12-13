@@ -53,7 +53,9 @@ How:
 ## 4. Look & feel
 
 - Black pill attached to the top edge, rounded bottom corners.
-- **Default: blurred, transparent, dark glass.** Option: **solid black** (cheapest, best on weak GPUs).
+- **Default: dark translucent glass.** Option: **solid black**.
+  Note: Windows 10's system blur can only blur a plain rectangle and ignores
+  custom window shapes, so the glass is a translucent tint without blur.
 - Spring-physics animations (width, height, radius, content fade), like a
   phone's dynamic island.
 - Collapsed: tiny live info (album art + sound-wave while music plays).
@@ -61,7 +63,7 @@ How:
 
 ## 5. Phases
 
-### Phase 1: Core
+### Phase 1: Core ✅
 1. Notch window (topmost, no focus steal, not in Alt+Tab/taskbar), per-monitor DPI aware.
 2. Auto-hide + top-edge peek system (section 1).
 3. Collapse ⇄ expand on hover/click with spring animations.
@@ -73,7 +75,7 @@ How:
    per-app exceptions, monitor choice.
 7. Multi-monitor + DPI scaling.
 
-### Phase 2: System takeover + agent alerts
+### Phase 2: System takeover + agent alerts ✅
 8. Volume / brightness / media-key HUD in the notch; Windows' own OSD hidden.
    **Safety rule:** if LWK Notch exits or crashes, Windows' OSD comes back.
 9. Battery: charging animation, low-battery warning.
