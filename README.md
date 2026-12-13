@@ -42,7 +42,8 @@ notch covers your tabs. LWK Notch never does that:
 | <img src="docs/screenshots/calendar.png" width="420"> | **Calendar:** month view plus your agenda, from Google or Outlook calendar links (recurring events included), and a reminder pop-up 5 minutes before each event. The next event also shows on Home. |
 | <img src="docs/screenshots/focus.png" width="420"> | **Focus:** a Pomodoro timer (the countdown stays on the small notch) and a quick note. |
 | <img src="docs/screenshots/github.png" width="420"> | **GitHub:** anyone's contribution graph, yearly total and streaks. Just type a username, no login. |
-| <img src="docs/screenshots/settings.png" width="420"> | **Settings in the notch:** every feature has an on/off switch. |
+| <img src="docs/screenshots/sound.png" width="420"> | **Volume mixer:** master volume for your output device and a slider for every app playing sound, with mute. |
+| <img src="docs/screenshots/settings.png" width="420"> | **Settings in the notch:** every feature has an on/off switch, plus size and monitor choices. |
 
 And also:
 
@@ -58,8 +59,6 @@ And also:
 - **Download progress:** browser downloads show name, size and speed on the
   notch, then a "Downloaded" pop-up that opens the folder.
 - **Quick launch:** your favourite apps one click away on Home.
-- **Volume mixer:** the speaker button opens master volume plus a slider for
-  every app playing sound (click, drag or scroll; click an icon to mute).
 - **Claude Code usage:** tokens today, the current 5-hour window (and when it
   resets), the last 30 days and a 7-day chart, read from Claude Code's local logs.
 - **Status at a glance:** Wi-Fi signal, Bluetooth, battery in the header.
