@@ -37,7 +37,7 @@ notch covers your tabs. LWK Notch never does that:
 
 | | |
 |---|---|
-| <img src="docs/screenshots/volume.png" width="420"> | **System pop-ups:** volume, brightness, charging / low battery, Caps Lock, Wi-Fi and Bluetooth connect/disconnect, and an orange/green dot while an app uses your microphone/camera. Windows' own volume box is hidden so you never see two (and comes back automatically if LWK Notch closes or crashes). |
+| <img src="docs/screenshots/volume.png" width="420"> | **System pop-ups:** volume, brightness, the output device when it switches, charging / low battery, Caps Lock, Wi-Fi and Bluetooth connect/disconnect, and an orange/green dot while an app uses your microphone/camera. Pause them for an hour from the tray menu. Windows' own volume box is hidden so you never see two (and comes back automatically if LWK Notch closes or crashes). |
 | <img src="docs/screenshots/claude-alert.png" width="420"> | **Claude Code alerts:** the notch drops down when Claude needs your input or finishes a turn (with the start of its reply). Click to jump to the terminal, editor or Claude app it's running in. |
 | <img src="docs/screenshots/calendar.png" width="420"> | **Calendar:** month view plus your agenda, from Google or Outlook calendar links (recurring events included), and a reminder pop-up 5 minutes before each event. The next event also shows on Home. |
 | <img src="docs/screenshots/focus.png" width="420"> | **Focus:** a Pomodoro timer (the countdown stays on the small notch) and a quick note. |

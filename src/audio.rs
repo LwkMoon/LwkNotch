@@ -15,6 +15,28 @@ static TARGET: AtomicIsize = AtomicIsize::new(0);
 static MSG: AtomicU32 = AtomicU32::new(0);
 static VOLUME: AtomicU32 = AtomicU32::new(0);
 static MUTED: AtomicBool = AtomicBool::new(false);
+/// Friendly name of the output device after a switch (taken by the UI).
+static DEVICE_CHANGED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// wparam of the posted message when the default output device changed.
+pub const DEVICE_SWITCH: usize = 1;
+
+pub fn take_device_change() -> Option<String> {
+    DEVICE_CHANGED.lock().unwrap().take()
+}
+
+fn device_name(dev: &IMMDevice) -> Option<String> {
+    use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+    use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+    unsafe {
+        let store = dev.OpenPropertyStore(STGM_READ).ok()?;
+        let value = store.GetValue(&PKEY_Device_FriendlyName).ok()?;
+        let p = PropVariantToStringAlloc(&value).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        s
+    }
+}
 
 /// Current master volume (0..1) and mute state.
 pub fn current() -> (f32, bool) {
@@ -101,10 +123,25 @@ pub fn start(hwnd: HWND, msg: u32) {
         let _ = enumerator.RegisterEndpointNotificationCallback(&watcher);
         let callback: IAudioEndpointVolumeCallback = VolumeCallback.into();
 
+        let mut first = true;
         loop {
-            let bound = enumerator
-                .GetDefaultAudioEndpoint(eRender, eMultimedia)
-                .and_then(|dev| dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None));
+            let device = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia);
+            if !first {
+                if let Some(name) = device.as_ref().ok().and_then(device_name) {
+                    *DEVICE_CHANGED.lock().unwrap() = Some(name);
+                    let _ = PostMessageW(
+                        Some(HWND(TARGET.load(Ordering::Relaxed) as _)),
+                        MSG.load(Ordering::Relaxed),
+                        WPARAM(DEVICE_SWITCH),
+                        LPARAM(0),
+                    );
+                }
+            }
+            if first {
+                log!("audio: output is {:?}", device.as_ref().ok().and_then(device_name));
+            }
+            first = false;
+            let bound = device.and_then(|dev| dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None));
             if let Ok(vol) = &bound {
                 // Store the starting values silently (no pop-up on startup / device switch).
                 if let Ok(v) = vol.GetMasterVolumeLevelScalar() {

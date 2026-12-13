@@ -9,6 +9,19 @@ impl App {
         if self.expanded && self.hover {
             return;
         }
+        // Quiet mode: only feedback for things you just did yourself.
+        let own_action = matches!(
+            t,
+            Transient::Volume { .. }
+                | Transient::Brightness(_)
+                | Transient::Caps(_)
+                | Transient::Snip
+                | Transient::TimerDone(_)
+                | Transient::Welcome
+        );
+        if self.quiet() && !own_action {
+            return;
+        }
         if self.fullscreen {
             if t.waits_for_fullscreen()
                 && let Transient::Agent(a) = t
@@ -212,6 +225,21 @@ impl App {
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::AudioDevice(name) => {
+                let headphones =
+                    ["head", "ear", "buds", "airpods", "hands-free", "wh-", "wf-"].iter().any(|k| name.to_lowercase().contains(k));
+                f.icon(if headphones { '\u{E7F6}' } else { '\u{E7F5}' }, icon, 15.0, Color::white(0.95 * a));
+                let tw = f.measure("Playing on", 12.5, Weight::Regular) + 8.0;
+                f.text("Playing on", Rect::new(text_x, r.y, tw, r.h), 12.5, Weight::Regular, Align::Left, Color::white(0.6 * a));
+                f.text(
+                    name,
+                    Rect::new(text_x + tw, r.y, r.right() - 16.0 - text_x - tw, r.h),
+                    13.0,
+                    Weight::Semibold,
+                    Align::Left,
+                    Color::white(0.95 * a),
+                );
+            }
             Transient::Reminder(e) => {
                 f.icon('\u{E787}', Rect::new(r.x + 20.0, r.y, 28.0, r.h), 18.0, self.accent().with_alpha(a));
                 let tx = r.x + 62.0;

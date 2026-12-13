@@ -33,5 +33,7 @@ The first release.
 - Click the progress bar to seek; scroll over the small notch for volume.
 - Optional weather (Open-Meteo) and once-a-day update check.
 - A welcome pop-up on first run; tray menu with Open, Quick Snip, Settings.
+- "Playing on …" pop-up when the audio output device changes.
+- Quiet mode: pause pop-ups for an hour (a lavender dot shows it's on).
 - Alt+Shift+N opens/closes the notch.
 - `lwknotch setup-claude` adds Claude Code hooks.

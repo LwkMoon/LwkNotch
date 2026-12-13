@@ -87,6 +87,7 @@ const T_CAPS: usize = 9; // read Caps Lock state after the key settles
 const T_FLASH: usize = 10; // "Copied" feedback in the clipboard list
 const T_TIMER: usize = 11; // focus timer, once a second while running
 const T_REMIND: usize = 12; // next calendar reminder
+const T_QUIET: usize = 13; // end of quiet mode
 
 #[derive(Debug)]
 enum Ev {
@@ -122,6 +123,7 @@ enum Ev {
     MouseDown(i32, i32),
     Weather,
     Update,
+    AudioDevice,
     SnipDown(i32, i32),
     SnipMove(i32, i32),
     SnipUp(i32, i32),
@@ -191,6 +193,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_APP_MEDIA => push(Ev::Media),
             WM_APP_TRAY => push(Ev::Tray(lp.0 as u32 & 0xFFFF)),
             WM_APP_SETTINGS => push(Ev::Settings),
+            WM_APP_VOLUME if wp.0 == audio::DEVICE_SWITCH => push(Ev::AudioDevice),
             WM_APP_VOLUME => push(Ev::Volume),
             WM_APP_KEY => push(Ev::Caps),
             WM_APP_PRIVACY => push(Ev::Privacy),
@@ -272,6 +275,7 @@ enum Transient {
     TimerDone(Mode),
     Welcome,
     Reminder(crate::calendar::Event),
+    AudioDevice(String),
     Update { version: String, url: String },
     Agent(Alert),
 }
@@ -285,6 +289,7 @@ impl Transient {
             Transient::TimerDone(_) => (340.0, 44.0),
             Transient::Welcome => (420.0, 74.0),
             Transient::Reminder(_) => (400.0, 74.0),
+            Transient::AudioDevice(_) => (360.0, 44.0),
             Transient::Update { .. } => (340.0, 44.0),
             _ => (300.0, 44.0),
         }
@@ -513,6 +518,8 @@ pub struct App {
     settings_text: String,
     /// Reminders already shown (start, title).
     reminded: std::collections::HashSet<(i64, String)>,
+    /// Pop-ups paused until this time (UTC ms).
+    quiet_until: Option<i64>,
 }
 
 impl App {
@@ -634,6 +641,7 @@ impl App {
                 weather_error: None,
                 settings_text: std::fs::read_to_string(settings::path()).unwrap_or_default(),
                 reminded: std::collections::HashSet::new(),
+                quiet_until: None,
             };
             app.schedule_reminder();
             // First run: say hello and explain how to open it.
@@ -1071,6 +1079,13 @@ impl App {
                 }
                 self.dirty = true;
             }
+            Ev::AudioDevice => {
+                if let Some(name) = audio::take_device_change() {
+                    if self.s.volume_hud {
+                        self.show_transient(Transient::AudioDevice(name));
+                    }
+                }
+            }
             Ev::Update => {
                 if let Some((version, url)) = crate::updates::take_found() {
                     self.show_transient(Transient::Update { version, url });
@@ -1172,6 +1187,11 @@ impl App {
                 }
                 self.schedule_reminder();
                 self.dirty = true;
+            }
+            Ev::Timer(T_QUIET) => {
+                self.kill_timer(T_QUIET);
+                self.quiet_until = None;
+                self.update_targets();
             }
             Ev::Timer(T_REMIND) => {
                 self.kill_timer(T_REMIND);
@@ -1543,6 +1563,7 @@ impl App {
         const ID_OPEN: u32 = 16;
         const ID_SNIP: u32 = 17;
         const ID_PANEL: u32 = 18;
+        const ID_QUIET: u32 = 20;
         let autostart_on = autostart::is_enabled();
         let claude_on = agent::hooks_installed();
         let title = format!("LWK Notch {}", env!("CARGO_PKG_VERSION"));
@@ -1556,6 +1577,7 @@ impl App {
             tray::Item::Action { id: ID_OPEN, label: "Open the notch\tAlt+Shift+N", checked: false, enabled: true },
             tray::Item::Action { id: ID_SNIP, label: "Quick Snip\tAlt+Shift+S", checked: false, enabled: true },
             tray::Item::Action { id: ID_PANEL, label: "Settings…", checked: false, enabled: true },
+            tray::Item::Action { id: ID_QUIET, label: "Pause pop-ups for 1 hour", checked: self.quiet(), enabled: true },
             tray::Item::Separator,
             tray::Item::Action { id: ID_AUTOHIDE, label: "Auto-hide when covered", checked: self.s.auto_hide, enabled: true },
             tray::Item::Action { id: ID_GLASS, label: "Glass style", checked: self.s.style == Style::Glass, enabled: true },
@@ -1570,6 +1592,16 @@ impl App {
         ]);
         match tray::popup(self.owner, &items) {
             Some(ID_OPEN) => push(Ev::Hotkey(HOTKEY_TOGGLE)),
+            Some(ID_QUIET) => {
+                if self.quiet() {
+                    self.quiet_until = None;
+                    self.kill_timer(T_QUIET);
+                } else {
+                    self.quiet_until = Some(usage::now_ms() + 3_600_000);
+                    self.set_timer(T_QUIET, 3_600_000);
+                }
+                self.update_targets();
+            }
             Some(ID_SNIP) => self.start_snip(),
             Some(ID_PANEL) => {
                 self.prev_tab = if self.tab == Tab::Settings { Tab::Home } else { self.tab };

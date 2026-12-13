@@ -31,7 +31,15 @@ impl App {
         if self.pending_alert.is_some() {
             v.push(CLAUDE);
         }
+        if self.quiet() {
+            v.push(Color::rgba(0.62, 0.55, 1.0, 1.0));
+        }
         v
+    }
+
+    /// Pop-ups are paused (tray → Pause pop-ups for 1 hour).
+    pub(super) fn quiet(&self) -> bool {
+        self.quiet_until.is_some_and(|t| t > usage::now_ms())
     }
 
     pub(super) fn draw_collapsed(&mut self, f: &mut Frame, body: Rect, a: f32) {
