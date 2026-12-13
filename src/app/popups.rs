@@ -21,6 +21,7 @@ impl App {
         // Things you need to act on stay longer than a volume change.
         let ms = match &t {
             Transient::Agent(_) => self.s.agent_alert_duration_ms,
+            Transient::Welcome => 12_000,
             Transient::TimerDone(_) => 10_000,
             Transient::Snip => 8_000,
             Transient::Download { path: Some(_), .. } => 5_000,
@@ -210,6 +211,27 @@ impl App {
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::Welcome => {
+                draw_sparkle(f, r.x + 34.0, r.cy(), 12.0, self.accent().with_alpha(a));
+                let tx = r.x + 62.0;
+                let tw = r.right() - 20.0 - tx;
+                f.text(
+                    "Hi! This is LWK Notch",
+                    Rect::new(tx, r.y + 13.0, tw, 22.0),
+                    14.0,
+                    Weight::Semibold,
+                    Align::Left,
+                    Color::white(0.97 * a),
+                );
+                f.text(
+                    "Hover to open it. Hidden? Push the cursor to the top edge.",
+                    Rect::new(tx, r.y + 36.0, tw, 20.0),
+                    11.5,
+                    Weight::Regular,
+                    Align::Left,
+                    Color::white(0.62 * a),
+                );
+            }
             Transient::Update { version, .. } => {
                 f.icon('\u{E896}', icon, 15.0, self.accent().with_alpha(a));
                 let label = format!("LWK Notch {version} is out");

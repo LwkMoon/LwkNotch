@@ -29,5 +29,8 @@ The first release.
 
 ### Tools
 - Quick Snip (Alt+Shift+S): region capture to clipboard, save to Pictures.
+- Click the progress bar to seek; scroll over the small notch for volume.
+- Optional weather (Open-Meteo) and once-a-day update check.
+- A welcome pop-up on first run; tray menu with Open, Quick Snip, Settings.
 - Alt+Shift+N opens/closes the notch.
 - `lwknotch setup-claude` adds Claude Code hooks.

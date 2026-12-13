@@ -269,6 +269,7 @@ enum Transient {
     Snip,
     Download { name: String, path: Option<std::path::PathBuf> },
     TimerDone(Mode),
+    Welcome,
     Update { version: String, url: String },
     Agent(Alert),
 }
@@ -280,6 +281,7 @@ impl Transient {
             Transient::Snip => (440.0, 116.0),
             Transient::Download { .. } => (360.0, 44.0),
             Transient::TimerDone(_) => (340.0, 44.0),
+            Transient::Welcome => (420.0, 74.0),
             Transient::Update { .. } => (340.0, 44.0),
             _ => (300.0, 44.0),
         }
@@ -617,6 +619,12 @@ impl App {
                 weather_loading: false,
                 weather_error: None,
             };
+            // First run: say hello and explain how to open it.
+            let marker = crate::settings::dir().join("welcomed");
+            if !marker.exists() {
+                let _ = std::fs::write(&marker, "");
+                app.show_transient(Transient::Welcome);
+            }
             if app.s.check_updates {
                 crate::updates::check(hwnd, WM_APP_UPDATE);
             }
@@ -1459,6 +1467,9 @@ impl App {
         const ID_CLAUDE: u32 = 14;
         const ID_OSD: u32 = 15;
         const ID_QUIT: u32 = 19;
+        const ID_OPEN: u32 = 16;
+        const ID_SNIP: u32 = 17;
+        const ID_PANEL: u32 = 18;
         let autostart_on = autostart::is_enabled();
         let claude_on = agent::hooks_installed();
         let title = format!("LWK Notch {}", env!("CARGO_PKG_VERSION"));
@@ -1468,6 +1479,10 @@ impl App {
             items.push(tray::Item::Action { id: 2, label: e, checked: false, enabled: false });
         }
         items.extend([
+            tray::Item::Separator,
+            tray::Item::Action { id: ID_OPEN, label: "Open the notch\tAlt+Shift+N", checked: false, enabled: true },
+            tray::Item::Action { id: ID_SNIP, label: "Quick Snip\tAlt+Shift+S", checked: false, enabled: true },
+            tray::Item::Action { id: ID_PANEL, label: "Settings…", checked: false, enabled: true },
             tray::Item::Separator,
             tray::Item::Action { id: ID_AUTOHIDE, label: "Auto-hide when covered", checked: self.s.auto_hide, enabled: true },
             tray::Item::Action { id: ID_GLASS, label: "Glass style", checked: self.s.style == Style::Glass, enabled: true },
@@ -1481,6 +1496,15 @@ impl App {
             tray::Item::Action { id: ID_QUIT, label: "Quit", checked: false, enabled: true },
         ]);
         match tray::popup(self.owner, &items) {
+            Some(ID_OPEN) => push(Ev::Hotkey(HOTKEY_TOGGLE)),
+            Some(ID_SNIP) => self.start_snip(),
+            Some(ID_PANEL) => {
+                self.prev_tab = if self.tab == Tab::Settings { Tab::Home } else { self.tab };
+                self.autostart_cached = autostart::is_enabled();
+                self.claude_hooks_cached = agent::hooks_installed();
+                self.tab = Tab::Settings;
+                push(Ev::Hotkey(HOTKEY_TOGGLE));
+            }
             Some(ID_AUTOHIDE) => {
                 self.s.auto_hide = !self.s.auto_hide;
                 settings::save(&self.s);

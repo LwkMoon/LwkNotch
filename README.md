@@ -46,8 +46,9 @@ notch covers your tabs. LWK Notch never does that:
 
 And also:
 
-- **Media controls** for Spotify, browsers, VLC… with album art, progress and
-  an animated sound-wave on the small notch.
+- **Media controls** for Spotify, browsers, VLC… with album art, a progress
+  bar you can click to seek, and an animated sound-wave on the small notch.
+  Scroll over the small notch to change the volume.
 - **Quick Snip** (`Alt+Shift+S` or the ✂ button): freeze the screen, drag a box,
   and it's on your clipboard, with Save and Show in folder buttons.
 - **Clipboard history:** the last 25 things you copied, text and images. Pin
@@ -60,6 +61,8 @@ And also:
 - **Claude Code usage:** tokens today, the current 5-hour window (and when it
   resets), the last 30 days and a 7-day chart, read from Claude Code's local logs.
 - **Status at a glance:** Wi-Fi signal, Bluetooth, battery in the header.
+- **Weather** (optional): type your city in settings; from Open-Meteo, no account.
+- **Update check** (optional): once a day against GitHub releases.
 
 ## Install
 
@@ -87,7 +90,9 @@ Requires Windows 10 (1809 or newer) or Windows 11.
 | Push the cursor against the top edge when a window covers it | Peek |
 | `Alt+Shift+N` | Open / close the notch |
 | `Alt+Shift+S` | Quick Snip |
-| Scroll | Scroll lists (clipboard, shelf, settings) |
+| Scroll over the small notch | Change the volume |
+| Scroll in the open notch | Scroll lists (clipboard, shelf, settings) |
+| Click the song's progress bar | Seek |
 | Right-click an app shortcut / clipboard item | Remove it |
 | Right-click the notch or the tray icon | Quick menu (quit, settings file…) |
 
@@ -144,6 +149,9 @@ Highlights:
 | `launchers` | `[]` | Quick-launch apps (add them with the + button) |
 | `calendar_urls` | `[]` | iCal links (add them in the Calendar tab) |
 | `github_username` | `""` | Set it from the GitHub tab |
+| `weather_city` / `weather_fahrenheit` | `""` / `false` | Weather on Home (set the city in ⚙) |
+| `scroll_volume` | `true` | Mouse wheel over the small notch changes the volume |
+| `check_updates` | `false` | Look for a newer release once a day |
 
 Other data stays next to it: pinned clipboard items (`pins.json`), the shelf
 (`shelf.json`), the quick note (`note.txt`) and caches.
