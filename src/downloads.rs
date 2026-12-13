@@ -76,6 +76,27 @@ fn display_name(name: &str) -> String {
     if stem.starts_with("Unconfirmed ") { "Starting download…".into() } else { stem }
 }
 
+/// Real size of a file another app is still writing. The size in the folder
+/// listing only updates when the writer closes the file, so ask the file.
+fn live_size(path: &Path) -> Option<u64> {
+    unsafe {
+        let h = CreateFileW(
+            &HSTRING::from(path.as_os_str()),
+            FILE_READ_ATTRIBUTES.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+        .ok()?;
+        let mut size = 0i64;
+        let ok = GetFileSizeEx(h, &mut size).is_ok();
+        let _ = CloseHandle(h);
+        ok.then_some(size as u64)
+    }
+}
+
 fn scan(dir: &Path) -> HashMap<String, u64> {
     let mut out = HashMap::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -86,7 +107,8 @@ fn scan(dir: &Path) -> HashMap<String, u64> {
             }
             if let Ok(m) = e.metadata() {
                 if m.is_file() {
-                    out.insert(name, m.len());
+                    let size = if is_partial(&name) { live_size(&e.path()).unwrap_or(m.len()) } else { m.len() };
+                    out.insert(name, size);
                 }
             }
         }

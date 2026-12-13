@@ -10,7 +10,6 @@ mod app;
 mod audio;
 mod bluetooth;
 mod clipboard;
-#[allow(dead_code)] // wired into the notch in the next step
 mod downloads;
 mod autostart;
 mod coverage;

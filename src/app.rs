@@ -35,7 +35,7 @@ use crate::power::Power;
 use crate::clipboard::{ClipData, Clipboard};
 use crate::github::{self, Contributions};
 use crate::usage::{self, Usage, UsageReader};
-use crate::{audio, autostart, bluetooth, glass, mousehook, osd, power, privacy, shape, tray, wifi};
+use crate::{audio, autostart, bluetooth, downloads, glass, mousehook, osd, power, privacy, shape, tray, wifi};
 
 // ---------------------------------------------------------------------------
 // Messages, timers, events
@@ -53,6 +53,7 @@ const WM_APP_BT: u32 = WM_APP + 9;
 const WM_APP_USAGE: u32 = WM_APP + 10;
 const WM_APP_GITHUB: u32 = WM_APP + 11;
 const WM_APP_WIFI: u32 = WM_APP + 12;
+const WM_APP_DOWNLOADS: u32 = WM_APP + 13;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
@@ -97,6 +98,7 @@ enum Ev {
     FocusLost,
     Wifi(usize),
     Hotkey(usize),
+    Downloads,
     SnipDown(i32, i32),
     SnipMove(i32, i32),
     SnipUp(i32, i32),
@@ -136,6 +138,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_APP_GITHUB => push(Ev::Github),
             WM_APP_WIFI => push(Ev::Wifi(wp.0)),
             WM_HOTKEY => push(Ev::Hotkey(wp.0)),
+            WM_APP_DOWNLOADS => push(Ev::Downloads),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
             WM_LBUTTONUP => push(Ev::Click(lo(lp), hi(lp))),
@@ -204,6 +207,7 @@ const GLYPH_CAMERA: char = '\u{E722}';
 const GLYPH_BOLT: char = '\u{E945}';
 const GLYPH_UP: char = '\u{E74A}';
 const GLYPH_FORWARD: char = '\u{E72A}';
+const GLYPH_DOWNLOAD: char = '\u{E896}';
 
 const CLAUDE: Color = Color::rgba(0.851, 0.467, 0.341, 1.0);
 const GREEN: Color = Color::rgba(0.19, 0.82, 0.35, 1.0);
@@ -222,6 +226,7 @@ enum Transient {
     Privacy { mic: bool, app: String },
     Wifi { connected: bool, ssid: String },
     Snip,
+    Download { name: String, path: Option<std::path::PathBuf> },
     Agent(Alert),
 }
 
@@ -230,12 +235,13 @@ impl Transient {
         match self {
             Transient::Agent(_) => (420.0, 74.0),
             Transient::Snip => (440.0, 116.0),
+            Transient::Download { .. } => (360.0, 44.0),
             _ => (300.0, 44.0),
         }
     }
     /// Pop-ups you can click: hovering keeps them open instead of expanding.
     fn interactive(&self) -> bool {
-        matches!(self, Transient::Agent(_) | Transient::Snip)
+        matches!(self, Transient::Agent(_) | Transient::Snip | Transient::Download { path: Some(_), .. })
     }
 
     /// Claude alerts wait for you to leave full screen; the rest are dropped.
@@ -396,6 +402,7 @@ pub struct App {
     bt_devices: Vec<String>,
     snip: Option<Box<SnipSession>>,
     shot: Option<Shot>,
+    downloads: Vec<downloads::Active>,
 }
 
 impl App {
@@ -506,7 +513,11 @@ impl App {
                 bt_devices: Vec::new(),
                 snip: None,
                 shot: None,
+                downloads: Vec::new(),
             };
+            if app.s.downloads {
+                downloads::start(hwnd, WM_APP_DOWNLOADS);
+            }
             app.register_hotkeys();
             wifi::start(hwnd, WM_APP_WIFI);
             app.wifi = wifi::current();
@@ -551,7 +562,7 @@ impl App {
 
     /// Extra collapsed width while media is active (art on the left, bars on the right).
     fn media_extra(&self) -> f32 {
-        if self.info.has_session { self.s.collapsed_height * 2.4 } else { 0.0 }
+        if self.info.has_session || !self.downloads.is_empty() { self.s.collapsed_height * 2.4 } else { 0.0 }
     }
 
     fn collapsed_size(&self) -> (f32, f32) {
@@ -901,6 +912,25 @@ impl App {
             }
             Ev::Char(c) => self.on_char(c),
             Ev::Hotkey(HOTKEY_SNIP) => self.start_snip(),
+            Ev::Downloads => {
+                let had = !self.downloads.is_empty();
+                self.downloads = downloads::active();
+                if !self.downloads.is_empty() {
+                    log!("downloads: {}", self.download_label());
+                }
+                if self.s.downloads {
+                    for name in downloads::take_started() {
+                        self.show_transient(Transient::Download { name, path: None });
+                    }
+                    for (name, path) in downloads::take_done() {
+                        self.show_transient(Transient::Download { name, path: Some(path) });
+                    }
+                }
+                if had != !self.downloads.is_empty() {
+                    self.update_targets();
+                }
+                self.dirty = true;
+            }
             Ev::Hotkey(_) => {}
             ev @ (Ev::SnipDown(..) | Ev::SnipMove(..) | Ev::SnipUp(..) | Ev::SnipCancel) => self.on_snip_event(ev),
             Ev::Wifi(kind) => {
@@ -1139,6 +1169,13 @@ impl App {
             self.open_alert();
             return;
         }
+        if let (false, Some(Transient::Download { path: Some(p), .. })) = (self.expanded, &self.transient) {
+            crate::snip::show_in_folder(p);
+            self.kill_timer(T_TRANSIENT);
+            self.transient = None;
+            self.update_targets();
+            return;
+        }
         if !self.expanded && matches!(self.transient, Some(Transient::Snip)) {
             match self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1) {
                 Some(Btn::SnipSave) => self.save_shot(),
@@ -1371,6 +1408,21 @@ impl App {
         f.pop_clip();
     }
 
+    /// "report.pdf · 45.2 MB · 3.1 MB/s" (or a count when several are running).
+    fn download_label(&self) -> String {
+        match self.downloads.as_slice() {
+            [] => String::new(),
+            [d] => {
+                let speed = if d.speed > 1.0 { format!(" · {}/s", downloads::fmt_bytes(d.speed)) } else { String::new() };
+                format!("{} · {}{speed}", d.name, downloads::fmt_bytes(d.size as f64))
+            }
+            many => {
+                let speed: f64 = many.iter().map(|d| d.speed).sum();
+                format!("{} downloads · {}/s", many.len(), downloads::fmt_bytes(speed))
+            }
+        }
+    }
+
     /// Status dots: mic (orange), camera (green), Claude waiting (Claude orange).
     fn indicator_dots(&self) -> Vec<Color> {
         let mut v = Vec::new();
@@ -1394,6 +1446,14 @@ impl App {
         for (i, c) in dots.iter().enumerate() {
             let x = body.right() - pad - 3.5 - i as f32 * 10.0;
             f.fill_circle(x, body.y + ch / 2.0, 3.5, c.with_alpha(a));
+        }
+        if !self.downloads.is_empty() && !self.info.has_session {
+            // Download only: arrow on the left, progress text in the middle.
+            let icon = Rect::new(body.x + pad - 2.0, body.y, 20.0, ch);
+            f.icon(GLYPH_DOWNLOAD, icon, 12.0, GREEN.with_alpha(a));
+            let tr = Rect::new(icon.right() + 6.0, body.y, body.right() - pad - dots_w - icon.right() - 10.0, ch);
+            f.text(&self.download_label(), tr, 11.5, Weight::Regular, Align::Center, Color::white(0.78 * a));
+            return;
         }
         if !self.info.has_session {
             return;
@@ -1428,7 +1488,9 @@ impl App {
         // Title in the middle.
         let tx = art.right() + 8.0;
         let tw = bx - 8.0 - tx;
-        if tw > 30.0 {
+        if tw > 30.0 && !self.downloads.is_empty() {
+            f.text(&format!("↓ {}", self.download_label()), Rect::new(tx, body.y, tw, ch), 11.5, Weight::Regular, Align::Center, GREEN.with_alpha(0.9 * a));
+        } else if tw > 30.0 {
             let label = if self.info.artist.is_empty() { self.info.title.clone() } else { format!("{} · {}", self.info.title, self.info.artist) };
             f.text(&label, Rect::new(tx, body.y, tw, ch), 11.5, Weight::Regular, Align::Center, Color::white(0.72 * a));
         }
@@ -1801,6 +1863,18 @@ impl App {
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::Download { name, path } => {
+                let done = path.is_some();
+                f.icon(GLYPH_DOWNLOAD, icon, 15.0, if done { GREEN.with_alpha(a) } else { Color::white(0.9 * a) });
+                let verb = if done { "Downloaded" } else { "Downloading" };
+                let tw = f.measure(verb, 13.0, Weight::Semibold) + 8.0;
+                f.text(verb, Rect::new(text_x, r.y, tw, r.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+                let right = if done { 40.0 } else { 16.0 };
+                f.text(name, Rect::new(text_x + tw, r.y, r.right() - right - text_x - tw, r.h), 12.5, Weight::Regular, Align::Left, Color::white(0.6 * a));
+                if done {
+                    f.icon(GLYPH_FORWARD, Rect::new(r.right() - 36.0, r.y, 24.0, r.h), 11.0, Color::white(0.7 * a));
+                }
+            }
             Transient::Wifi { connected, ssid } => {
                 let c = if *connected { Color::white(0.95) } else { Color::white(0.45) };
                 f.icon('\u{E701}', icon, 15.0, c.with_alpha(a));
