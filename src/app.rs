@@ -29,10 +29,12 @@ mod edit;
 mod focus;
 mod header;
 mod launch;
+mod settings_view;
 mod shelf;
 mod snip_ui;
 use edit::{Edit, Field};
 use focus::{Mode, Timer};
+use settings_view::Opt;
 use snip_ui::{Shot, SnipSession};
 
 use crate::agent::{self, Alert, AlertKind};
@@ -289,6 +291,8 @@ enum Btn {
     ShelfReveal(usize),
     ShelfRemove(usize),
     ShelfClear,
+    Opt(Opt),
+    OpenSettingsFile,
     SnipSave,
     SnipCopy,
     SnipShow,
@@ -310,6 +314,8 @@ enum Tab {
     Shelf,
     Focus,
     Github,
+    /// The gear: not in the tab bar.
+    Settings,
 }
 
 const GLYPH_PIN: char = '\u{E718}';
@@ -447,6 +453,10 @@ pub struct App {
     /// Item pressed with the mouse (might become a drag): index, x, y.
     shelf_press: Option<(usize, i32, i32)>,
     drop_hover: bool,
+    settings_scroll: f32,
+    prev_tab: Tab,
+    autostart_cached: bool,
+    claude_hooks_cached: bool,
 }
 
 impl App {
@@ -570,6 +580,10 @@ impl App {
                 shelf_scroll: 0.0,
                 shelf_press: None,
                 drop_hover: false,
+                settings_scroll: 0.0,
+                prev_tab: Tab::Home,
+                autostart_cached: autostart::is_enabled(),
+                claude_hooks_cached: agent::hooks_installed(),
             };
             crate::dragdrop::register(hwnd, WM_APP_DRAG);
             if app.s.downloads {
@@ -677,7 +691,7 @@ impl App {
         let th = match self.tab {
             Tab::Home => h + if self.s.quick_launch { LAUNCH_ROW } else { 0.0 },
             Tab::Ai => h.max(206.0),
-            Tab::Clipboard | Tab::Shelf => CLIP_TAB_HEIGHT,
+            Tab::Clipboard | Tab::Shelf | Tab::Settings => CLIP_TAB_HEIGHT,
             Tab::Github => h.max(190.0),
             Tab::Calendar => h.max(236.0),
             Tab::Focus => h.max(214.0),
@@ -975,6 +989,9 @@ impl App {
                     self.dirty = true;
                 } else if self.expanded && self.tab == Tab::Shelf {
                     self.shelf_scroll -= delta as f32 / 120.0 * CLIP_ROW;
+                    self.dirty = true;
+                } else if self.expanded && self.tab == Tab::Settings {
+                    self.settings_scroll -= delta as f32 / 120.0 * 30.0;
                     self.dirty = true;
                 }
             }
@@ -1313,7 +1330,20 @@ impl App {
             }
             Btn::Next => self.media.send(media::Cmd::Next),
             Btn::Prev => self.media.send(media::Cmd::Prev),
-            Btn::Settings => self.show_menu(),
+            Btn::Settings => {
+                if self.tab == Tab::Settings {
+                    let back = self.prev_tab;
+                    self.select_tab(back);
+                } else {
+                    self.prev_tab = self.tab;
+                    self.autostart_cached = autostart::is_enabled();
+                    self.claude_hooks_cached = agent::hooks_installed();
+                    self.settings_scroll = 0.0;
+                    self.select_tab(Tab::Settings);
+                }
+            }
+            Btn::Opt(o) => self.toggle_opt(o),
+            Btn::OpenSettingsFile => open_settings_file(),
             Btn::Agent => self.open_alert(),
             Btn::Tab(t) => self.select_tab(t),
             Btn::Snip => self.start_snip(),
@@ -1650,6 +1680,7 @@ impl App {
             Tab::Calendar => self.draw_calendar(f, r, a),
             Tab::Focus => self.draw_focus(f, r, a),
             Tab::Shelf => self.draw_shelf(f, r, a),
+            Tab::Settings => self.draw_settings(f, r, a),
         }
     }
 

@@ -15,6 +15,7 @@ impl Tab {
             Tab::Shelf => "Shelf",
             Tab::Focus => "Focus",
             Tab::Github => "GitHub",
+            Tab::Settings => "Settings",
         }
     }
 
@@ -26,6 +27,7 @@ impl Tab {
             Tab::Clipboard => '\u{E77F}',
             Tab::Shelf => '\u{E7B8}',
             Tab::Focus => '\u{E916}',
+            Tab::Settings => GLYPH_SETTINGS,
             Tab::Ai => {
                 draw_sparkle(f, r.cx(), r.cy(), 6.0, c);
                 return;
@@ -75,6 +77,9 @@ impl App {
 
         // Right side, from the edge inwards.
         let gear = Rect::new(r.right() - pad - 24.0, header.y - 1.0, 24.0, 24.0);
+        if self.tab == Tab::Settings {
+            f.fill_circle(gear.cx(), gear.cy(), 12.0, Color::white(0.16 * a));
+        }
         self.button(f, gear, Btn::Settings, GLYPH_SETTINGS, 12.0, a);
         let mut right = gear.x - 4.0;
         if let (Some(pct), true) = (self.battery, power::has_battery()) {
