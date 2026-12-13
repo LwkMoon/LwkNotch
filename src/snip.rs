@@ -62,18 +62,6 @@ pub fn capture_screen() -> Option<Capture> {
     }
 }
 
-impl Capture {
-    /// Copy out a rectangle (capture coordinates).
-    pub fn crop(&self, x: u32, y: u32, w: u32, h: u32) -> Vec<u8> {
-        let mut out = Vec::with_capacity((w * h * 4) as usize);
-        for row in y..y + h {
-            let start = ((row * self.w + x) * 4) as usize;
-            out.extend_from_slice(&self.px[start..start + (w * 4) as usize]);
-        }
-        out
-    }
-}
-
 /// Pictures\Screenshots (created if missing).
 pub fn screenshots_dir() -> PathBuf {
     let base = unsafe {

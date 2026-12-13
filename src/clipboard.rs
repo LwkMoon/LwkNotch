@@ -388,7 +388,12 @@ fn bgra_to_dib(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
 
 /// Small preview, aspect-fit into THUMB_W × THUMB_H (premultiplied, opaque).
 fn thumbnail(w: u32, h: u32, px: &[u8]) -> Image {
-    let scale = (THUMB_W as f32 / w as f32).min(THUMB_H as f32 / h as f32).min(1.0);
+    thumbnail_fit(w, h, px, THUMB_W, THUMB_H)
+}
+
+/// Downscaled copy that fits in `max_w × max_h`.
+pub fn thumbnail_fit(w: u32, h: u32, px: &[u8], max_w: u32, max_h: u32) -> Image {
+    let scale = (max_w as f32 / w as f32).min(max_h as f32 / h as f32).min(1.0);
     let tw = ((w as f32 * scale).round() as u32).max(1);
     let th = ((h as f32 * scale).round() as u32).max(1);
     let mut out = vec![0u8; (tw * th * 4) as usize];

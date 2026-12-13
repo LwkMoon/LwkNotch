@@ -84,6 +84,27 @@ pub struct Settings {
 
     /// GitHub username for the contributions tab (set it from the notch).
     pub github_username: String,
+
+    /// Wi-Fi connected / disconnected pop-up.
+    pub wifi_hud: bool,
+    /// Quick Snip button in the notch header.
+    pub snip_enabled: bool,
+    /// Global shortcut for Quick Snip, e.g. "Alt+Shift+S" ("" = none).
+    pub snip_hotkey: String,
+    /// Save every snip to Pictures\Screenshots automatically.
+    pub snip_auto_save: bool,
+    /// Row of app shortcuts on the Home tab.
+    pub quick_launch: bool,
+    /// Apps (or files/folders) in the quick-launch row.
+    pub launchers: Vec<String>,
+    /// Download progress and "Downloaded" pop-ups.
+    pub downloads: bool,
+    /// iCal links (Google / Outlook "secret address") for the Calendar tab.
+    pub calendar_urls: Vec<String>,
+    /// Focus timer length in minutes.
+    pub focus_minutes: u32,
+    /// Break length in minutes (Pomodoro).
+    pub break_minutes: u32,
 }
 
 impl Default for Settings {
@@ -120,6 +141,16 @@ impl Default for Settings {
             agent_alert_on_finish: true,
             agent_alert_duration_ms: 7000,
             github_username: String::new(),
+            wifi_hud: true,
+            snip_enabled: true,
+            snip_hotkey: "Alt+Shift+S".into(),
+            snip_auto_save: false,
+            quick_launch: true,
+            launchers: vec![],
+            downloads: true,
+            calendar_urls: vec![],
+            focus_minutes: 25,
+            break_minutes: 5,
         }
     }
 }
@@ -141,6 +172,8 @@ impl Settings {
         self.hud_duration_ms = self.hud_duration_ms.clamp(500, 10000);
         self.low_battery_percent = self.low_battery_percent.clamp(1, 99);
         self.agent_alert_duration_ms = self.agent_alert_duration_ms.clamp(1000, 60000);
+        self.focus_minutes = self.focus_minutes.clamp(1, 240);
+        self.break_minutes = self.break_minutes.clamp(1, 120);
         self
     }
 }

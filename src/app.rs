@@ -25,14 +25,17 @@ use crate::gfx::{Align, Color, Frame, Gfx, Rect, Weight};
 use crate::media::{self, Media, MediaInfo};
 use crate::settings::{self, Settings, Style};
 mod edit;
+mod header;
+mod snip_ui;
 use edit::{Edit, Field};
+use snip_ui::{Shot, SnipSession};
 
 use crate::agent::{self, Alert, AlertKind};
 use crate::power::Power;
 use crate::clipboard::{ClipData, Clipboard};
 use crate::github::{self, Contributions};
 use crate::usage::{self, Usage, UsageReader};
-use crate::{audio, autostart, bluetooth, glass, mousehook, osd, power, privacy, shape, tray};
+use crate::{audio, autostart, bluetooth, glass, mousehook, osd, power, privacy, shape, tray, wifi};
 
 // ---------------------------------------------------------------------------
 // Messages, timers, events
@@ -49,6 +52,7 @@ const WM_APP_PRIVACY: u32 = WM_APP + 8;
 const WM_APP_BT: u32 = WM_APP + 9;
 const WM_APP_USAGE: u32 = WM_APP + 10;
 const WM_APP_GITHUB: u32 = WM_APP + 11;
+const WM_APP_WIFI: u32 = WM_APP + 12;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
@@ -91,6 +95,12 @@ enum Ev {
     Wheel(i32),
     Char(u16),
     FocusLost,
+    Wifi(usize),
+    Hotkey(usize),
+    SnipDown(i32, i32),
+    SnipMove(i32, i32),
+    SnipUp(i32, i32),
+    SnipCancel,
 }
 
 thread_local! {
@@ -124,6 +134,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
             WM_APP_USAGE => push(Ev::Usage),
             WM_APP_GITHUB => push(Ev::Github),
+            WM_APP_WIFI => push(Ev::Wifi(wp.0)),
+            WM_HOTKEY => push(Ev::Hotkey(wp.0)),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
             WM_LBUTTONUP => push(Ev::Click(lo(lp), hi(lp))),
@@ -208,6 +220,8 @@ enum Transient {
     Caps(bool),
     Bluetooth { name: String, connected: bool },
     Privacy { mic: bool, app: String },
+    Wifi { connected: bool, ssid: String },
+    Snip,
     Agent(Alert),
 }
 
@@ -215,9 +229,15 @@ impl Transient {
     fn size(&self) -> (f32, f32) {
         match self {
             Transient::Agent(_) => (420.0, 74.0),
+            Transient::Snip => (440.0, 116.0),
             _ => (300.0, 44.0),
         }
     }
+    /// Pop-ups you can click: hovering keeps them open instead of expanding.
+    fn interactive(&self) -> bool {
+        matches!(self, Transient::Agent(_) | Transient::Snip)
+    }
+
     /// Claude alerts wait for you to leave full screen; the rest are dropped.
     fn waits_for_fullscreen(&self) -> bool {
         matches!(self, Transient::Agent(_))
@@ -232,6 +252,10 @@ enum Btn {
     Settings,
     Agent,
     Tab(Tab),
+    Snip,
+    SnipSave,
+    SnipCopy,
+    SnipShow,
     ClipItem(usize),
     ClipPin(usize),
     ClipDelete(usize),
@@ -244,21 +268,12 @@ enum Btn {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Tab {
     Home,
+    Calendar,
     Ai,
     Clipboard,
+    Shelf,
+    Focus,
     Github,
-}
-
-impl Tab {
-    const ALL: [Tab; 4] = [Tab::Home, Tab::Ai, Tab::Clipboard, Tab::Github];
-    fn label(self) -> &'static str {
-        match self {
-            Tab::Home => "Home",
-            Tab::Ai => "Claude",
-            Tab::Clipboard => "Clipboard",
-            Tab::Github => "GitHub",
-        }
-    }
 }
 
 const GLYPH_PIN: char = '\u{E718}';
@@ -375,6 +390,12 @@ pub struct App {
     /// Text field being edited (Some while it has keyboard focus).
     editing: Option<Edit>,
     edit_prev_fg: isize,
+
+    // Phase 4.
+    wifi: wifi::Wifi,
+    bt_devices: Vec<String>,
+    snip: Option<Box<SnipSession>>,
+    shot: Option<Shot>,
 }
 
 impl App {
@@ -481,7 +502,14 @@ impl App {
                 gh_hover: None,
                 editing: None,
                 edit_prev_fg: 0,
+                wifi: wifi::Wifi::default(),
+                bt_devices: Vec::new(),
+                snip: None,
+                shot: None,
             };
+            app.register_hotkeys();
+            wifi::start(hwnd, WM_APP_WIFI);
+            app.wifi = wifi::current();
             app.apply_style();
             app.layout_window();
             coverage::install(hwnd, WM_APP_COVER);
@@ -534,8 +562,8 @@ impl App {
     fn layout_window(&mut self) {
         self.mon = pick_monitor(self.s.monitor);
         let sc = self.mon.scale;
-        self.win_w = self.s.expanded_width.max(self.s.collapsed_width + self.s.collapsed_height * 2.4).max(420.0) + self.ear() * 2.0 + 8.0;
-        self.win_h = self.s.expanded_height.max(CLIP_TAB_HEIGHT).max(self.s.collapsed_height) + 8.0;
+        self.win_w = self.s.expanded_width.max(self.s.collapsed_width + self.s.collapsed_height * 2.4).max(MIN_EXPANDED_W) + self.ear() * 2.0 + 8.0;
+        self.win_h = (self.s.expanded_height + LAUNCH_ROW).max(CLIP_TAB_HEIGHT).max(240.0) + 8.0;
         let pw = (self.win_w * sc).ceil() as i32;
         let ph = (self.win_h * sc).ceil() as i32;
         let mw = self.mon.rect.right - self.mon.rect.left;
@@ -581,12 +609,14 @@ impl App {
     fn expanded_size(&self) -> (f32, f32) {
         let h = self.s.expanded_height;
         let th = match self.tab {
-            Tab::Home => h,
+            Tab::Home => h + if self.s.quick_launch { LAUNCH_ROW } else { 0.0 },
             Tab::Ai => h.max(206.0),
-            Tab::Clipboard => CLIP_TAB_HEIGHT,
+            Tab::Clipboard | Tab::Shelf => CLIP_TAB_HEIGHT,
             Tab::Github => h.max(190.0),
+            Tab::Calendar => h.max(236.0),
+            Tab::Focus => h.max(214.0),
         };
-        (self.s.expanded_width, th)
+        (self.s.expanded_width.max(MIN_EXPANDED_W), th)
     }
 
     fn select_tab(&mut self, tab: Tab) {
@@ -619,11 +649,25 @@ impl App {
         }
     }
 
+    fn register_hotkeys(&mut self) {
+        unsafe {
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32);
+            if self.s.snip_enabled {
+                if let Some((mods, vk)) = parse_hotkey(&self.s.snip_hotkey) {
+                    let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32, mods | MOD_NOREPEAT, vk);
+                }
+            }
+        }
+    }
+
     fn peek_allowed(&self) -> bool {
         self.s.auto_hide && self.covered && (!self.game || self.s.peek_in_games)
     }
 
     fn should_hide(&self) -> bool {
+        if self.snip.is_some() {
+            return true; // out of the picture while snipping
+        }
         if !self.s.auto_hide {
             return false;
         }
@@ -775,7 +819,7 @@ impl App {
             }
             Ev::MouseLeave => {
                 self.gh_hover = None;
-                if matches!(self.transient, Some(Transient::Agent(_))) {
+                if self.transient.as_ref().is_some_and(Transient::interactive) {
                     self.set_timer(T_TRANSIENT, 2500);
                 }
                 self.hover = false;
@@ -856,6 +900,18 @@ impl App {
                 }
             }
             Ev::Char(c) => self.on_char(c),
+            Ev::Hotkey(HOTKEY_SNIP) => self.start_snip(),
+            Ev::Hotkey(_) => {}
+            ev @ (Ev::SnipDown(..) | Ev::SnipMove(..) | Ev::SnipUp(..) | Ev::SnipCancel) => self.on_snip_event(ev),
+            Ev::Wifi(kind) => {
+                let now = wifi::current();
+                if kind == wifi::CHANGED_CONNECTION && self.s.wifi_hud && now.connected != self.wifi.connected {
+                    let ssid = if now.connected { now.ssid.clone() } else { self.wifi.ssid.clone() };
+                    self.show_transient(Transient::Wifi { connected: now.connected, ssid });
+                }
+                self.wifi = now;
+                self.dirty = true;
+            }
             Ev::FocusLost => {
                 if self.editing.is_some() {
                     self.end_edit(true);
@@ -922,6 +978,8 @@ impl App {
                 self.dirty = true;
             }
             Ev::Bluetooth => {
+                self.bt_devices = bluetooth::connected_devices();
+                self.dirty = true;
                 for (name, connected) in bluetooth::take_events() {
                     if self.s.bluetooth_hud {
                         self.show_transient(Transient::Bluetooth { name, connected });
@@ -1055,7 +1113,7 @@ impl App {
         }
         self.kill_timer(T_HIDE);
         self.kill_timer(T_COLLAPSE);
-        let over_alert = matches!(self.transient, Some(Transient::Agent(_)));
+        let over_alert = self.transient.as_ref().is_some_and(Transient::interactive);
         if over_alert {
             // Keep the alert while the cursor is on it.
             self.kill_timer(T_TRANSIENT);
@@ -1079,6 +1137,19 @@ impl App {
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
         if !self.expanded && matches!(self.transient, Some(Transient::Agent(_))) {
             self.open_alert();
+            return;
+        }
+        if !self.expanded && matches!(self.transient, Some(Transient::Snip)) {
+            match self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1) {
+                Some(Btn::SnipSave) => self.save_shot(),
+                Some(Btn::SnipCopy) => self.copy_shot(),
+                Some(Btn::SnipShow) => {
+                    if let Some(p) = self.shot.as_ref().and_then(|s| s.saved.clone()) {
+                        crate::snip::show_in_folder(&p);
+                    }
+                }
+                _ => {}
+            }
             return;
         }
         if !self.expanded {
@@ -1109,6 +1180,8 @@ impl App {
             Btn::Settings => self.show_menu(),
             Btn::Agent => self.open_alert(),
             Btn::Tab(t) => self.select_tab(t),
+            Btn::Snip => self.start_snip(),
+            Btn::SnipSave | Btn::SnipCopy | Btn::SnipShow => {}
             Btn::ClipItem(i) => {
                 if self.clip.copy(i, self.owner) {
                     self.clip_flash = self.clip.items().get(i).map(|c| c.id);
@@ -1141,6 +1214,7 @@ impl App {
         }
         self.apply_style();
         self.apply_osd();
+        self.register_hotkeys();
         self.layout_window();
         self.check_cover();
         self.update_targets();
@@ -1361,51 +1435,13 @@ impl App {
     }
 
     fn draw_expanded(&mut self, f: &mut Frame, r: Rect, a: f32) {
-        let pad = 18.0;
-        // Header: tabs on the left; Claude alert, time, battery and settings on the right.
-        let header = Rect::new(r.x + pad, r.y + 8.0, r.w - pad * 2.0, 22.0);
-        let mut x = header.x - 8.0;
-        for t in Tab::ALL {
-            let label = t.label();
-            let w = f.measure(label, 11.5, Weight::Semibold) + 18.0;
-            let pill = Rect::new(x, header.y, w, header.h);
-            let selected = self.tab == t;
-            if selected {
-                f.fill_round(pill, 11.0, Color::white(0.14 * a));
-            } else if self.hovered_btn == Some(Btn::Tab(t)) {
-                f.fill_round(pill, 11.0, Color::white(0.07 * a));
-            }
-            let c = if selected { Color::white(0.95 * a) } else { Color::white(0.5 * a) };
-            f.text(label, pill, 11.5, Weight::Semibold, Align::Center, c);
-            self.buttons.push((pill, Btn::Tab(t)));
-            x += w + 2.0;
-        }
-        let gear = Rect::new(r.right() - pad - 24.0, header.y - 1.0, 24.0, 24.0);
-        self.button(f, gear, Btn::Settings, GLYPH_SETTINGS, 12.0, a);
-        let mut right = gear.x - 6.0;
-        if let (Some(pct), true) = (self.battery, power::has_battery()) {
-            let icon = Rect::new(right - 24.0, header.cy() - 5.5, 20.0, 11.0);
-            draw_battery(f, icon, pct, self.on_ac == Some(true), a);
-            right = icon.x - 6.0;
-        }
-        let time = local_time();
-        let tw = f.measure(&time, 11.5, Weight::Semibold) + 2.0;
-        f.text(&time, Rect::new(right - tw, header.y, tw, header.h), 11.5, Weight::Semibold, Align::Right, Color::white(0.55 * a));
-        right -= tw + 6.0;
-        if self.pending_alert.is_some() {
-            let b = Rect::new(right - 24.0, header.y - 1.0, 24.0, 24.0);
-            if self.hovered_btn == Some(Btn::Agent) {
-                f.fill_circle(b.cx(), b.cy(), 12.0, Color::white(0.12 * a));
-            }
-            draw_sparkle(f, b.cx(), b.cy(), 6.5, CLAUDE.with_alpha(a));
-            self.buttons.push((b, Btn::Agent));
-        }
-
+        self.draw_header(f, r, a);
         match self.tab {
             Tab::Home => self.draw_home(f, r, a),
             Tab::Ai => self.draw_ai(f, r, a),
             Tab::Clipboard => self.draw_clipboard(f, r, a),
             Tab::Github => self.draw_github(f, r, a),
+            Tab::Calendar | Tab::Shelf | Tab::Focus => {}
         }
     }
 
@@ -1764,6 +1800,13 @@ impl App {
                 let c = if *connected { GREEN } else { Color::white(0.5) };
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
+            Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::Wifi { connected, ssid } => {
+                let c = if *connected { Color::white(0.95) } else { Color::white(0.45) };
+                f.icon('\u{E701}', icon, 15.0, c.with_alpha(a));
+                let label = if *connected { format!("Connected to {ssid}") } else { "Wi-Fi disconnected".to_string() };
+                f.text(&label, Rect::new(text_x, r.y, r.right() - pad - text_x, r.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+            }
             Transient::Privacy { mic, app } => {
                 let (glyph, c, what) = if *mic { (GLYPH_MIC, ORANGE, "microphone") } else { (GLYPH_CAMERA, GREEN, "camera") };
                 f.icon(glyph, icon, 15.0, c.with_alpha(a));
@@ -1831,6 +1874,32 @@ fn draw_sparkle(f: &mut Frame, cx: f32, cy: f32, r: f32, c: Color) {
 }
 
 const CLIP_TAB_HEIGHT: f32 = 262.0;
+const HOTKEY_SNIP: usize = 1;
+
+/// "Alt+Shift+S" → (modifiers, virtual key).
+fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
+    let mut mods = HOT_KEY_MODIFIERS(0);
+    let mut vk = None;
+    for part in s.split('+').map(|p| p.trim().to_ascii_uppercase()) {
+        match part.as_str() {
+            "CTRL" | "CONTROL" => mods |= MOD_CONTROL,
+            "ALT" => mods |= MOD_ALT,
+            "SHIFT" => mods |= MOD_SHIFT,
+            "WIN" => mods |= MOD_WIN,
+            "PRINTSCREEN" | "PRTSC" => vk = Some(0x2C),
+            p if p.len() == 1 && p.chars().all(|c| c.is_ascii_alphanumeric()) => vk = Some(p.as_bytes()[0] as u32),
+            p if p.starts_with('F') && p[1..].parse::<u32>().is_ok_and(|n| (1..=24).contains(&n)) => {
+                vk = Some(0x70 + p[1..].parse::<u32>().unwrap() - 1)
+            }
+            _ => return None,
+        }
+    }
+    vk.map(|v| (mods, v))
+}
+/// The header needs this much room for all tabs and status icons.
+const MIN_EXPANDED_W: f32 = 460.0;
+/// Height of the quick-launch row under Home.
+const LAUNCH_ROW: f32 = 0.0;
 const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
