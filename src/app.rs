@@ -68,6 +68,8 @@ const WM_APP_WIFI: u32 = WM_APP + 12;
 const WM_APP_DOWNLOADS: u32 = WM_APP + 13;
 const WM_APP_CALENDAR: u32 = WM_APP + 14;
 const WM_APP_DRAG: u32 = WM_APP + 15;
+const WM_APP_WEATHER: u32 = WM_APP + 16;
+const WM_APP_UPDATE: u32 = WM_APP + 17;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
@@ -117,6 +119,8 @@ enum Ev {
     Calendar,
     Drag(usize),
     MouseDown(i32, i32),
+    Weather,
+    Update,
     SnipDown(i32, i32),
     SnipMove(i32, i32),
     SnipUp(i32, i32),
@@ -173,6 +177,8 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_APP_DOWNLOADS => push(Ev::Downloads),
             WM_APP_CALENDAR => push(Ev::Calendar),
             WM_APP_DRAG => push(Ev::Drag(wp.0)),
+            WM_APP_WEATHER => push(Ev::Weather),
+            WM_APP_UPDATE => push(Ev::Update),
             WM_LBUTTONDOWN => push(Ev::MouseDown(lo(lp), hi(lp))),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
@@ -263,6 +269,7 @@ enum Transient {
     Snip,
     Download { name: String, path: Option<std::path::PathBuf> },
     TimerDone(Mode),
+    Update { version: String, url: String },
     Agent(Alert),
 }
 
@@ -273,12 +280,20 @@ impl Transient {
             Transient::Snip => (440.0, 116.0),
             Transient::Download { .. } => (360.0, 44.0),
             Transient::TimerDone(_) => (340.0, 44.0),
+            Transient::Update { .. } => (340.0, 44.0),
             _ => (300.0, 44.0),
         }
     }
     /// Pop-ups you can click: hovering keeps them open instead of expanding.
     fn interactive(&self) -> bool {
-        matches!(self, Transient::Agent(_) | Transient::Snip | Transient::Download { path: Some(_), .. } | Transient::TimerDone(_))
+        matches!(
+            self,
+            Transient::Agent(_)
+                | Transient::Snip
+                | Transient::Download { path: Some(_), .. }
+                | Transient::TimerDone(_)
+                | Transient::Update { .. }
+        )
     }
 
     /// Claude alerts wait for you to leave full screen; the rest are dropped.
@@ -479,6 +494,9 @@ pub struct App {
     claude_hooks_cached: bool,
     /// The wheel was used over the small notch: don't expand on hover until the cursor leaves.
     wheel_volume: bool,
+    weather: Option<crate::weather::Weather>,
+    weather_loading: bool,
+    weather_error: Option<String>,
 }
 
 impl App {
@@ -595,7 +613,13 @@ impl App {
                 autostart_cached: autostart::is_enabled(),
                 claude_hooks_cached: agent::hooks_installed(),
                 wheel_volume: false,
+                weather: crate::weather::load_cache(),
+                weather_loading: false,
+                weather_error: None,
             };
+            if app.s.check_updates {
+                crate::updates::check(hwnd, WM_APP_UPDATE);
+            }
             crate::dragdrop::register(hwnd, WM_APP_DRAG);
             if app.s.downloads {
                 downloads::start(hwnd, WM_APP_DOWNLOADS);
@@ -722,7 +746,11 @@ impl App {
     fn on_tab_shown(&mut self) {
         let now = usage::now_ms();
         match self.tab {
-            Tab::Home | Tab::Calendar => self.refresh_calendar(false),
+            Tab::Home => {
+                self.refresh_calendar(false);
+                self.refresh_weather(false);
+            }
+            Tab::Calendar => self.refresh_calendar(false),
             Tab::Ai if now - self.usage_asked_ms > 15_000 => {
                 self.usage_asked_ms = now;
                 self.usage.refresh();
@@ -754,6 +782,25 @@ impl App {
             {
                 let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32, mods | MOD_NOREPEAT, vk);
             }
+        }
+    }
+
+    pub(super) fn refresh_weather(&mut self, force: bool) {
+        let city = self.s.weather_city.trim().to_string();
+        if city.is_empty() || self.weather_loading {
+            return;
+        }
+        let stale = match &self.weather {
+            Some(w) => {
+                !w.city.eq_ignore_ascii_case(&city)
+                    || w.fahrenheit != self.s.weather_fahrenheit
+                    || usage::now_ms() - w.fetched_ms > crate::weather::REFRESH_MS
+            }
+            None => true,
+        };
+        if stale || force {
+            self.weather_loading = true;
+            crate::weather::fetch(city, self.s.weather_fahrenheit, self.hwnd, WM_APP_WEATHER);
         }
     }
 
@@ -981,6 +1028,23 @@ impl App {
             }
             Ev::Timer(T_TIMER) => self.on_timer_tick(),
             Ev::Drag(kind) => self.on_drag(kind),
+            Ev::Weather => {
+                self.weather_loading = false;
+                match crate::weather::take_result() {
+                    Some(Ok(w)) => {
+                        self.weather = Some(w);
+                        self.weather_error = None;
+                    }
+                    Some(Err(e)) => self.weather_error = Some(e),
+                    None => {}
+                }
+                self.dirty = true;
+            }
+            Ev::Update => {
+                if let Some((version, url)) = crate::updates::take_found() {
+                    self.show_transient(Transient::Update { version, url });
+                }
+            }
             Ev::MouseDown(x, y) => {
                 let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
                 self.shelf_press = match self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1) {
@@ -1227,6 +1291,13 @@ impl App {
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
         if !self.expanded && matches!(self.transient, Some(Transient::Agent(_))) {
             self.open_alert();
+            return;
+        }
+        if let (false, Some(Transient::Update { url, .. })) = (self.expanded, &self.transient) {
+            crate::shell::open(url);
+            self.kill_timer(T_TRANSIENT);
+            self.transient = None;
+            self.update_targets();
             return;
         }
         if let (false, Some(Transient::TimerDone(_))) = (self.expanded, &self.transient) {

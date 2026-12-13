@@ -28,7 +28,9 @@ mod shape;
 mod shell;
 mod snip;
 mod tray;
+mod updates;
 mod usage;
+mod weather;
 mod wifi;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};

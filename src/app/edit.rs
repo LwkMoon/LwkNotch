@@ -16,6 +16,7 @@ pub(super) enum Field {
     GithubUser,
     CalendarUrl,
     Note,
+    WeatherCity,
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +31,7 @@ impl Field {
             Field::GithubUser => 60,
             Field::CalendarUrl => 2000,
             Field::Note => 3000,
+            Field::WeatherCity => 60,
         }
     }
     fn multiline(self) -> bool {
@@ -52,6 +54,7 @@ impl App {
             Field::GithubUser => self.s.github_username.clone(),
             Field::CalendarUrl => String::new(),
             Field::Note => self.note.clone(),
+            Field::WeatherCity => self.s.weather_city.clone(),
         };
         self.editing = Some(Edit { field, text });
         EDITING.with(|e| e.set(true));
@@ -89,6 +92,12 @@ impl App {
                 }
                 Field::CalendarUrl => self.add_calendar_url(&edit.text),
                 Field::Note => self.save_note(edit.text),
+                Field::WeatherCity => {
+                    self.s.weather_city = edit.text.trim().to_string();
+                    settings::save(&self.s);
+                    self.weather_error = None;
+                    self.refresh_weather(true);
+                }
             }
         }
         self.dirty = true;
@@ -112,6 +121,7 @@ impl App {
                         Field::GithubUser => clean_username(&t),
                         Field::CalendarUrl => t.trim().to_string(),
                         Field::Note => t.replace("\r\n", "\n"),
+                        Field::WeatherCity => t.trim().to_string(),
                     };
                     edit.text.push_str(&t);
                 }
@@ -122,6 +132,7 @@ impl App {
                         Field::GithubUser => ch.is_ascii_alphanumeric() || "-@/.".contains(ch),
                         Field::CalendarUrl => !ch.is_whitespace(),
                         Field::Note => true,
+                        Field::WeatherCity => ch.is_alphanumeric() || " ,.-'".contains(ch),
                     };
                     if ok {
                         edit.text.push(ch);

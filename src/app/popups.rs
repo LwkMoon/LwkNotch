@@ -210,6 +210,21 @@ impl App {
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::Update { version, .. } => {
+                f.icon('\u{E896}', icon, 15.0, self.accent().with_alpha(a));
+                let label = format!("LWK Notch {version} is out");
+                f.text(
+                    &label,
+                    Rect::new(text_x, r.y, r.right() - 70.0 - text_x, r.h),
+                    13.0,
+                    Weight::Semibold,
+                    Align::Left,
+                    Color::white(0.95 * a),
+                );
+                let b = Rect::new(r.right() - 64.0, r.cy() - 12.0, 50.0, 24.0);
+                f.fill_round(b, 12.0, self.accent().with_alpha(0.9 * a));
+                f.text("Get", b, 11.5, Weight::Semibold, Align::Center, Color::white(a));
+            }
             Transient::TimerDone(mode) => {
                 let (c, label, action) = match mode {
                     Mode::Focus => (CLAUDE, "Focus done. Time for a break", "Start"),

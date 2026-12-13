@@ -24,6 +24,9 @@ pub(super) enum Opt {
     SnipAutoSave,
     QuickLaunch,
     PeekInGames,
+    Fahrenheit,
+    CheckUpdates,
+    ScrollVolume,
 }
 
 const ROW: f32 = 30.0;
@@ -32,6 +35,7 @@ const HEADER: f32 = 26.0;
 enum Line {
     Header(&'static str),
     Toggle(Opt, &'static str),
+    Text(Field, &'static str),
 }
 
 const LINES: &[Line] = &[
@@ -41,6 +45,11 @@ const LINES: &[Line] = &[
     Line::Toggle(Opt::PeekInGames, "Allow peeking in full-screen games"),
     Line::Toggle(Opt::Glass, "Glass look (off = solid black)"),
     Line::Toggle(Opt::Visualizer, "Sound-wave while music plays"),
+    Line::Toggle(Opt::ScrollVolume, "Scroll over the notch for volume"),
+    Line::Toggle(Opt::CheckUpdates, "Check for updates once a day"),
+    Line::Header("Weather"),
+    Line::Text(Field::WeatherCity, "City"),
+    Line::Toggle(Opt::Fahrenheit, "Use °F"),
     Line::Header("Pop-ups"),
     Line::Toggle(Opt::VolumeHud, "Volume and brightness"),
     Line::Toggle(Opt::HideSystemOsd, "Hide Windows' own volume pop-up"),
@@ -81,6 +90,9 @@ impl App {
             Opt::SnipAutoSave => s.snip_auto_save,
             Opt::QuickLaunch => s.quick_launch,
             Opt::PeekInGames => s.peek_in_games,
+            Opt::Fahrenheit => s.weather_fahrenheit,
+            Opt::CheckUpdates => s.check_updates,
+            Opt::ScrollVolume => s.scroll_volume,
         }
     }
 
@@ -118,6 +130,15 @@ impl App {
             Opt::SnipAutoSave => s.snip_auto_save = on,
             Opt::QuickLaunch => s.quick_launch = on,
             Opt::PeekInGames => s.peek_in_games = on,
+            Opt::Fahrenheit => s.weather_fahrenheit = on,
+            Opt::CheckUpdates => s.check_updates = on,
+            Opt::ScrollVolume => s.scroll_volume = on,
+        }
+        if o == Opt::Fahrenheit {
+            self.refresh_weather(true);
+        }
+        if o == Opt::CheckUpdates && on {
+            crate::updates::check(self.hwnd, WM_APP_UPDATE);
         }
         settings::save(&self.s);
         self.apply_osd();
@@ -147,6 +168,62 @@ impl App {
                         );
                     }
                     y += HEADER;
+                }
+                Line::Text(field, label) => {
+                    let row = Rect::new(list.x, y, list.w, ROW);
+                    if y + ROW > list.y && y < list.bottom() {
+                        f.text(
+                            label,
+                            Rect::new(row.x + 8.0, row.y, 120.0, row.h),
+                            12.0,
+                            Weight::Regular,
+                            Align::Left,
+                            Color::white(0.88 * a),
+                        );
+                        let boxr = Rect::new(row.right() - 210.0, row.y + 3.0, 200.0, ROW - 6.0);
+                        let editing = self.edit_text(*field).map(str::to_string);
+                        let btn = Btn::Field(*field);
+                        let hover = self.hovered_btn == Some(btn);
+                        f.fill_round(
+                            boxr,
+                            7.0,
+                            Color::white(
+                                if editing.is_some() {
+                                    0.12
+                                } else if hover {
+                                    0.09
+                                } else {
+                                    0.06
+                                } * a,
+                            ),
+                        );
+                        if editing.is_some() {
+                            f.stroke_round(boxr, 7.0, Color::white(0.35 * a), 1.0);
+                        }
+                        let value = editing.clone().unwrap_or_else(|| self.s.weather_city.clone());
+                        let tr = Rect::new(boxr.x + 8.0, boxr.y, boxr.w - 16.0, boxr.h);
+                        if value.is_empty() {
+                            let hint = if editing.is_some() { "" } else { "e.g. Lahore" };
+                            f.text(hint, tr, 11.5, Weight::Regular, Align::Left, Color::white(0.35 * a));
+                        } else {
+                            f.text(&value, tr, 11.5, Weight::Regular, Align::Left, Color::white(0.9 * a));
+                        }
+                        if editing.is_some() {
+                            let w = f.measure(&value, 11.5, Weight::Regular).min(tr.w);
+                            f.line(tr.x + w + 1.0, boxr.y + 5.0, tr.x + w + 1.0, boxr.bottom() - 5.0, Color::white(0.9 * a), 1.2);
+                        } else if let Some(e) = &self.weather_error {
+                            f.text(
+                                e,
+                                Rect::new(row.x + 8.0, row.y + 16.0, 180.0, 12.0),
+                                9.0,
+                                Weight::Regular,
+                                Align::Left,
+                                RED.with_alpha(a),
+                            );
+                        }
+                        self.buttons.push((boxr, btn));
+                    }
+                    y += ROW;
                 }
                 Line::Toggle(opt, label) => {
                     let row = Rect::new(list.x, y, list.w, ROW);

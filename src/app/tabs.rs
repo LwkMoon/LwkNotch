@@ -18,14 +18,33 @@ impl App {
                 Align::Center,
                 Color::white(0.95 * a),
             );
-            f.text(
-                &local_date(),
-                Rect::new(r.x, content_y + 60.0, r.w, 20.0),
-                13.0,
-                Weight::Semibold,
-                Align::Center,
-                Color::white(0.55 * a),
-            );
+            let date = local_date();
+            let line = Rect::new(r.x, content_y + 60.0, r.w, 20.0);
+            match self
+                .weather
+                .clone()
+                .filter(|w| !self.s.weather_city.trim().is_empty() && w.city.eq_ignore_ascii_case(self.s.weather_city.trim()))
+            {
+                Some(w) => {
+                    // "Mon, 14 Dec   ☀ 18° Clear", centered as one line.
+                    let wx = format!("{}  {}", w.temp_label(), w.description());
+                    let dw = f.measure(&date, 13.0, Weight::Semibold);
+                    let ww = f.measure(&wx, 13.0, Weight::Semibold);
+                    let total = dw + 18.0 + 18.0 + ww;
+                    let x = line.cx() - total / 2.0;
+                    f.text(&date, Rect::new(x, line.y, dw + 2.0, line.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.55 * a));
+                    f.icon(w.glyph(), Rect::new(x + dw + 14.0, line.y, 18.0, line.h), 12.0, Color::white(0.75 * a));
+                    f.text(
+                        &wx,
+                        Rect::new(x + dw + 36.0, line.y, ww + 2.0, line.h),
+                        13.0,
+                        Weight::Semibold,
+                        Align::Left,
+                        Color::white(0.75 * a),
+                    );
+                }
+                None => f.text(&date, line, 13.0, Weight::Semibold, Align::Center, Color::white(0.55 * a)),
+            }
             if let (None, Some(ev)) = (&self.pending_alert, self.next_event()) {
                 let now = usage::now_ms();
                 let when = if ev.start <= now { "Now".to_string() } else { calendar_view::fmt_clock(ev.start) };

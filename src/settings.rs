@@ -111,6 +111,12 @@ pub struct Settings {
     pub toggle_hotkey: String,
     /// Mouse wheel over the small notch changes the volume.
     pub scroll_volume: bool,
+    /// City for the weather on Home ("" = no weather, nothing is fetched).
+    pub weather_city: String,
+    /// Show temperatures in °F instead of °C.
+    pub weather_fahrenheit: bool,
+    /// Look for a newer release on GitHub once a day.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -160,6 +166,9 @@ impl Default for Settings {
             accent_color: "#D97757".into(),
             toggle_hotkey: "Alt+Shift+N".into(),
             scroll_volume: true,
+            weather_city: String::new(),
+            weather_fahrenheit: false,
+            check_updates: false,
         }
     }
 }
