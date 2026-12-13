@@ -15,6 +15,7 @@ use crate::settings;
 pub(super) enum Field {
     GithubUser,
     CalendarUrl,
+    Note,
 }
 
 #[derive(Clone, Debug)]
@@ -28,10 +29,11 @@ impl Field {
         match self {
             Field::GithubUser => 60,
             Field::CalendarUrl => 2000,
+            Field::Note => 3000,
         }
     }
     fn multiline(self) -> bool {
-        false
+        self == Field::Note
     }
 }
 
@@ -49,6 +51,7 @@ impl App {
         let text = match field {
             Field::GithubUser => self.s.github_username.clone(),
             Field::CalendarUrl => String::new(),
+            Field::Note => self.note.clone(),
         };
         self.editing = Some(Edit { field, text });
         EDITING.with(|e| e.set(true));
@@ -85,6 +88,7 @@ impl App {
                     }
                 }
                 Field::CalendarUrl => self.add_calendar_url(&edit.text),
+                Field::Note => self.save_note(edit.text),
             }
         }
         self.dirty = true;
@@ -107,6 +111,7 @@ impl App {
                     let t = match field {
                         Field::GithubUser => clean_username(&t),
                         Field::CalendarUrl => t.trim().to_string(),
+                        Field::Note => t.replace("\r\n", "\n"),
                     };
                     edit.text.push_str(&t);
                 }
@@ -116,6 +121,7 @@ impl App {
                     let ok = match field {
                         Field::GithubUser => ch.is_ascii_alphanumeric() || "-@/.".contains(ch),
                         Field::CalendarUrl => !ch.is_whitespace(),
+                        Field::Note => true,
                     };
                     if ok {
                         edit.text.push(ch);

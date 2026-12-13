@@ -26,10 +26,12 @@ use crate::media::{self, Media, MediaInfo};
 use crate::settings::{self, Settings, Style};
 mod calendar_view;
 mod edit;
+mod focus;
 mod header;
 mod launch;
 mod snip_ui;
 use edit::{Edit, Field};
+use focus::{Mode, Timer};
 use snip_ui::{Shot, SnipSession};
 
 use crate::agent::{self, Alert, AlertKind};
@@ -72,6 +74,7 @@ const T_TICK: usize = 7; // clock / progress bar while expanded
 const T_TRANSIENT: usize = 8; // pop-up (HUD / alert) lifetime
 const T_CAPS: usize = 9; // read Caps Lock state after the key settles
 const T_FLASH: usize = 10; // "Copied" feedback in the clipboard list
+const T_TIMER: usize = 11; // focus timer, once a second while running
 
 #[derive(Debug)]
 enum Ev {
@@ -232,6 +235,7 @@ enum Transient {
     Wifi { connected: bool, ssid: String },
     Snip,
     Download { name: String, path: Option<std::path::PathBuf> },
+    TimerDone(Mode),
     Agent(Alert),
 }
 
@@ -241,12 +245,13 @@ impl Transient {
             Transient::Agent(_) => (420.0, 74.0),
             Transient::Snip => (440.0, 116.0),
             Transient::Download { .. } => (360.0, 44.0),
+            Transient::TimerDone(_) => (340.0, 44.0),
             _ => (300.0, 44.0),
         }
     }
     /// Pop-ups you can click: hovering keeps them open instead of expanding.
     fn interactive(&self) -> bool {
-        matches!(self, Transient::Agent(_) | Transient::Snip | Transient::Download { path: Some(_), .. })
+        matches!(self, Transient::Agent(_) | Transient::Snip | Transient::Download { path: Some(_), .. } | Transient::TimerDone(_))
     }
 
     /// Claude alerts wait for you to leave full screen; the rest are dropped.
@@ -270,6 +275,10 @@ enum Btn {
     CalNext,
     CalDay(i64),
     CalClear,
+    TimerToggle,
+    TimerReset,
+    TimerMode(bool),
+    TimerAdjust(i32),
     SnipSave,
     SnipCopy,
     SnipShow,
@@ -420,6 +429,9 @@ pub struct App {
     /// Months away from the current one shown in the grid.
     cal_month: i32,
     cal_selected: Option<i64>,
+    timer: Option<Timer>,
+    pomodoros: u32,
+    note: String,
 }
 
 impl App {
@@ -536,6 +548,9 @@ impl App {
                 cal_error: None,
                 cal_month: 0,
                 cal_selected: None,
+                timer: None,
+                pomodoros: 0,
+                note: focus::load_note(),
             };
             if app.s.downloads {
                 downloads::start(hwnd, WM_APP_DOWNLOADS);
@@ -584,7 +599,8 @@ impl App {
 
     /// Extra collapsed width while media is active (art on the left, bars on the right).
     fn media_extra(&self) -> f32 {
-        if self.info.has_session || !self.downloads.is_empty() { self.s.collapsed_height * 2.4 } else { 0.0 }
+        let timer = self.timer.as_ref().is_some_and(Timer::running);
+        if self.info.has_session || !self.downloads.is_empty() || timer { self.s.collapsed_height * 2.4 } else { 0.0 }
     }
 
     fn collapsed_size(&self) -> (f32, f32) {
@@ -898,6 +914,7 @@ impl App {
                 }
                 self.dirty = true;
             }
+            Ev::Timer(T_TIMER) => self.on_timer_tick(),
             Ev::Timer(T_FLASH) => {
                 self.kill_timer(T_FLASH);
                 self.clip_flash = None;
@@ -1204,6 +1221,12 @@ impl App {
             self.open_alert();
             return;
         }
+        if let (false, Some(Transient::TimerDone(_))) = (self.expanded, &self.transient) {
+            self.kill_timer(T_TRANSIENT);
+            self.transient = None;
+            self.timer_toggle();
+            return;
+        }
         if let (false, Some(Transient::Download { path: Some(p), .. })) = (self.expanded, &self.transient) {
             crate::snip::show_in_folder(p);
             self.kill_timer(T_TRANSIENT);
@@ -1271,6 +1294,10 @@ impl App {
                 self.cal_month = ((y - ty) * 12 + (m - tm)) as i32;
             }
             Btn::CalClear => self.clear_calendars(),
+            Btn::TimerToggle => self.timer_toggle(),
+            Btn::TimerReset => self.timer_reset(),
+            Btn::TimerMode(brk) => self.timer_mode(if brk { Mode::Break } else { Mode::Focus }),
+            Btn::TimerAdjust(d) => self.timer_adjust(d),
             Btn::SnipSave | Btn::SnipCopy | Btn::SnipShow => {}
             Btn::ClipItem(i) => {
                 if self.clip.copy(i, self.owner) {
@@ -1490,6 +1517,17 @@ impl App {
             let x = body.right() - pad - 3.5 - i as f32 * 10.0;
             f.fill_circle(x, body.y + ch / 2.0, 3.5, c.with_alpha(a));
         }
+        let timer = self.timer.clone().filter(Timer::running);
+        if let (Some(t), true, false) = (&timer, self.downloads.is_empty(), self.info.has_session) {
+            // Timer only: icon on the left, countdown in the middle.
+            let c = if t.mode == Mode::Focus { CLAUDE } else { GREEN };
+            let icon = Rect::new(body.x + pad - 2.0, body.y, 20.0, ch);
+            f.icon(focus::GLYPH_TIMER, icon, 12.0, c.with_alpha(a));
+            let tr = Rect::new(icon.right() + 6.0, body.y, body.right() - pad - dots_w - icon.right() - 10.0, ch);
+            let what = if t.mode == Mode::Focus { "Focus" } else { "Break" };
+            f.text(&format!("{}  ·  {what}", t.label()), tr, 12.0, Weight::Semibold, Align::Center, Color::white(0.88 * a));
+            return;
+        }
         if !self.downloads.is_empty() && !self.info.has_session {
             // Download only: arrow on the left, progress text in the middle.
             let icon = Rect::new(body.x + pad - 2.0, body.y, 20.0, ch);
@@ -1531,7 +1569,10 @@ impl App {
         // Title in the middle.
         let tx = art.right() + 8.0;
         let tw = bx - 8.0 - tx;
-        if tw > 30.0 && !self.downloads.is_empty() {
+        if let (true, true, Some(t)) = (tw > 30.0, self.downloads.is_empty(), &timer) {
+            let c = if t.mode == Mode::Focus { CLAUDE } else { GREEN };
+            f.text(&t.label(), Rect::new(tx, body.y, tw, ch), 12.0, Weight::Semibold, Align::Center, c.with_alpha(a));
+        } else if tw > 30.0 && !self.downloads.is_empty() {
             f.text(&format!("↓ {}", self.download_label()), Rect::new(tx, body.y, tw, ch), 11.5, Weight::Regular, Align::Center, GREEN.with_alpha(0.9 * a));
         } else if tw > 30.0 {
             let label = if self.info.artist.is_empty() { self.info.title.clone() } else { format!("{} · {}", self.info.title, self.info.artist) };
@@ -1553,7 +1594,8 @@ impl App {
             Tab::Clipboard => self.draw_clipboard(f, r, a),
             Tab::Github => self.draw_github(f, r, a),
             Tab::Calendar => self.draw_calendar(f, r, a),
-            Tab::Shelf | Tab::Focus => {}
+            Tab::Focus => self.draw_focus(f, r, a),
+            Tab::Shelf => {}
         }
     }
 
@@ -1919,6 +1961,17 @@ impl App {
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::TimerDone(mode) => {
+                let (c, label, action) = match mode {
+                    Mode::Focus => (CLAUDE, "Focus done. Time for a break", "Start"),
+                    Mode::Break => (GREEN, "Break's over. Back to focus", "Start"),
+                };
+                f.icon(focus::GLYPH_TIMER, icon, 15.0, c.with_alpha(a));
+                f.text(label, Rect::new(text_x, r.y, r.right() - 70.0 - text_x, r.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+                let b = Rect::new(r.right() - 64.0, r.cy() - 12.0, 50.0, 24.0);
+                f.fill_round(b, 12.0, c.with_alpha(0.9 * a));
+                f.text(action, b, 11.5, Weight::Semibold, Align::Center, Color::white(a));
+            }
             Transient::Download { name, path } => {
                 let done = path.is_some();
                 f.icon(GLYPH_DOWNLOAD, icon, 15.0, if done { GREEN.with_alpha(a) } else { Color::white(0.9 * a) });

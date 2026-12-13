@@ -96,6 +96,8 @@ struct FormatKey {
     weight: Weight,
     align: Align,
     icon: bool,
+    /// Multi-line, top-aligned, word-wrapped.
+    wrap: bool,
 }
 
 /// A decoded image ready to draw (premultiplied BGRA).
@@ -234,7 +236,11 @@ impl Gfx {
     }
 
     fn format(&self, size: f32, weight: Weight, align: Align, icon: bool) -> IDWriteTextFormat {
-        let key = FormatKey { size_x10: (size * 10.0) as u32, weight, align, icon };
+        self.format_ex(size, weight, align, icon, false)
+    }
+
+    fn format_ex(&self, size: f32, weight: Weight, align: Align, icon: bool, wrap: bool) -> IDWriteTextFormat {
+        let key = FormatKey { size_x10: (size * 10.0) as u32, weight, align, icon, wrap };
         if let Some(f) = self.formats.borrow().get(&key) {
             return f.clone();
         }
@@ -249,8 +255,13 @@ impl Gfx {
                 .dwrite
                 .CreateTextFormat(family, None, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"))
                 .expect("text format");
-            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            if wrap {
+                let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+                let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            } else {
+                let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
             let _ = f.SetTextAlignment(match align {
                 Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
                 Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -429,6 +440,56 @@ impl Frame<'_> {
 
     pub fn text(&mut self, s: &str, r: Rect, size: f32, weight: Weight, align: Align, c: Color) {
         self.draw_text(s, r, size, weight, align, c, false);
+    }
+
+    /// Multi-line text wrapped to `r`'s width, starting at its top.
+    pub fn text_wrapped(&mut self, s: &str, r: Rect, size: f32, c: Color) {
+        if c.a <= 0.003 || s.is_empty() {
+            return;
+        }
+        let fmt = self.g.format_ex(size, Weight::Regular, Align::Left, false, true);
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        unsafe {
+            self.t.DrawText(&wide, &fmt, &r.d2d(), self.brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        }
+    }
+
+    /// Where the caret goes after the last character of wrapped text in `r`:
+    /// (x, y, line height).
+    pub fn caret_after(&self, s: &str, r: Rect, size: f32) -> (f32, f32, f32) {
+        let fmt = self.g.format_ex(size, Weight::Regular, Align::Left, false, true);
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        unsafe {
+            if let Ok(layout) = self.g.dwrite.CreateTextLayout(&wide, &fmt, r.w, 10000.0) {
+                let (mut x, mut y) = (0.0f32, 0.0f32);
+                let mut m = DWRITE_HIT_TEST_METRICS::default();
+                let pos = wide.len().saturating_sub(1) as u32;
+                let trailing = !wide.is_empty();
+                if layout.HitTestTextPosition(pos, trailing, &mut x, &mut y, &mut m).is_ok() {
+                    // A trailing newline puts the caret at the start of the next line.
+                    if s.ends_with('\n') {
+                        return (r.x, r.y + m.top + m.height, m.height);
+                    }
+                    return (r.x + x, r.y + m.top, m.height);
+                }
+            }
+        }
+        (r.x, r.y, size * 1.3)
+    }
+
+    /// Height wrapped text would take at `r`'s width.
+    pub fn wrapped_height(&self, s: &str, w: f32, size: f32) -> f32 {
+        let fmt = self.g.format_ex(size, Weight::Regular, Align::Left, false, true);
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        unsafe {
+            if let Ok(layout) = self.g.dwrite.CreateTextLayout(&wide, &fmt, w, 10000.0) {
+                let mut m = DWRITE_TEXT_METRICS::default();
+                if layout.GetMetrics(&mut m).is_ok() {
+                    return m.height;
+                }
+            }
+        }
+        0.0
     }
 
     /// Draw an icon glyph from Segoe Fluent Icons / MDL2 Assets, centered in `r`.
