@@ -142,6 +142,20 @@ fn hi(l: LPARAM) -> i32 {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let before = QUEUE.with(|q| q.borrow().len());
+    let result = unsafe { wndproc_inner(hwnd, msg, wp, lp) };
+    // Messages *sent* from other threads or processes (WM_COPYDATA, power
+    // and display changes) are handled inside GetMessage without waking the
+    // main loop. If one queued an event, post a no-op so the loop runs it now.
+    if QUEUE.with(|q| q.borrow().len()) > before && unsafe { InSendMessage() }.as_bool() {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        }
+    }
+    result
+}
+
+unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_MOUSEACTIVATE => {

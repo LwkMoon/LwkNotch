@@ -46,6 +46,7 @@ pub fn run_hook() {
     let _ = std::io::stdin().read_to_string(&mut input);
     let v: Value = serde_json::from_str(&input).unwrap_or(Value::Null);
     let event = v["hook_event_name"].as_str().unwrap_or("");
+    log!("hook: event {event:?} ({} bytes of input)", input.len());
     let project = v["cwd"]
         .as_str()
         .and_then(|c| PathBuf::from(c).file_name().map(|n| n.to_string_lossy().to_string()))
@@ -69,9 +70,13 @@ pub fn run_hook() {
 fn send(alert: &Alert) {
     let Ok(data) = serde_json::to_vec(alert) else { return };
     unsafe {
-        let Ok(target) = FindWindowW(w!("LwkNotchWindow"), w!("LWK Notch")) else { return };
+        let Ok(target) = FindWindowW(w!("LwkNotchWindow"), w!("LWK Notch")) else {
+            log!("hook: LWK Notch isn't running");
+            return;
+        };
         let cds = COPYDATASTRUCT { dwData: COPYDATA_ID, cbData: data.len() as u32, lpData: data.as_ptr() as *mut _ };
-        SendMessageTimeoutW(target, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, None);
+        let r = SendMessageTimeoutW(target, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, None);
+        log!("hook: sent {:?} -> {}", alert.kind, r.0);
     }
 }
 
