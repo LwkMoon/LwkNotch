@@ -20,6 +20,11 @@ edge.
 - **Volume & brightness:** changes show in the notch, and Windows' own pop-up
   is hidden so you never see both. If LWK Notch closes or crashes, a tiny
   watchdog brings Windows' pop-up straight back.
+- **Pop-ups everywhere except full screen:** volume, brightness, battery,
+  Bluetooth, Caps Lock and Claude alerts drop down over any window, maximized
+  included, then slide away. In a full-screen app (games, F11 browsers, videos)
+  the notch stays out of sight; Windows' own small volume box is used for
+  feedback there, and Claude alerts wait until you leave full screen.
 - **Status pop-ups:** charging / unplugged / low battery, Caps Lock on/off,
   Bluetooth device connected/disconnected.
 - **Privacy dots:** orange while an app uses your microphone, green for the

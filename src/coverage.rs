@@ -191,6 +191,37 @@ pub fn process_name(pid: u32) -> Option<String> {
     }
 }
 
+/// True while the foreground app is truly full screen on the given monitor:
+/// an exclusive game, a presentation, a browser in F11 / video full screen, or
+/// a borderless full-screen game. Maximized windows don't count.
+pub fn fullscreen(monitor: RECT) -> bool {
+    if game_mode() {
+        return true;
+    }
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || IsZoomed(fg).as_bool() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == GetCurrentProcessId() {
+            return false;
+        }
+        let mut class = [0u16; 64];
+        let n = GetClassNameW(fg, &mut class) as usize;
+        let class = String::from_utf16_lossy(&class[..n]);
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+            return false;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(fg, &mut r).is_err() {
+            return false;
+        }
+        r.left <= monitor.left && r.top <= monitor.top && r.right >= monitor.right && r.bottom >= monitor.bottom
+    }
+}
+
 /// True while an exclusive full-screen game or presentation is running.
 pub fn game_mode() -> bool {
     unsafe {

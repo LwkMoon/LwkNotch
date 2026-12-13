@@ -191,9 +191,9 @@ impl Transient {
             _ => (300.0, 44.0),
         }
     }
-    /// Volume and brightness still show during full-screen games and movies.
-    fn shows_in_games(&self) -> bool {
-        matches!(self, Transient::Volume { .. } | Transient::Brightness(_))
+    /// Claude alerts wait for you to leave full screen; the rest are dropped.
+    fn waits_for_fullscreen(&self) -> bool {
+        matches!(self, Transient::Agent(_))
     }
 }
 
@@ -293,6 +293,10 @@ pub struct App {
     privacy: privacy::Privacy,
     osd_hidden: bool,
     osd_watchdog: bool,
+    /// Foreground app is truly full screen (not just maximized).
+    fullscreen: bool,
+    /// Claude alert that arrived during full screen, shown afterwards.
+    deferred_alert: Option<Alert>,
 }
 
 impl App {
@@ -384,6 +388,8 @@ impl App {
                 privacy: privacy::Privacy::default(),
                 osd_hidden: false,
                 osd_watchdog: false,
+                fullscreen: false,
+                deferred_alert: None,
             };
             app.apply_style();
             app.layout_window();
@@ -488,8 +494,8 @@ impl App {
         if !self.s.auto_hide {
             return false;
         }
-        let transient_ok = |t: &Transient| !self.game || t.shows_in_games();
-        if self.transient.as_ref().is_some_and(transient_ok) {
+        // Pop-ups show over anything except a full-screen app.
+        if self.transient.is_some() && !self.fullscreen {
             return false;
         }
         if self.game && !self.s.peek_in_games {
@@ -502,6 +508,18 @@ impl App {
         let was = self.covered;
         self.covered = coverage::is_covered(self.cover_area(), &self.s.ignored_apps);
         self.game = coverage::game_mode();
+        let was_full = self.fullscreen;
+        self.fullscreen = coverage::fullscreen(self.mon.rect);
+        if was_full != self.fullscreen {
+            // Windows' own volume pop-up is the only feedback in full screen.
+            self.apply_osd();
+            if self.fullscreen {
+                self.transient = None;
+            } else if let Some(a) = self.deferred_alert.take() {
+                // Show the Claude alert that arrived during full screen.
+                self.show_transient(Transient::Agent(a));
+            }
+        }
         if self.covered && !was && self.hover {
             // Don't yank the notch out from under the cursor: treat it as a peek.
             self.peek = true;
@@ -578,7 +596,7 @@ impl App {
 
     fn handle(&mut self, ev: Ev) {
         if !matches!(ev, Ev::MouseMove(..) | Ev::Timer(T_VIS)) {
-            log!("event {:?} covered={} peek={} expanded={} shown={} game={}", ev, self.covered, self.peek, self.expanded, self.shown, self.game);
+            log!("event {:?} covered={} peek={} expanded={} shown={} full={}", ev, self.covered, self.peek, self.expanded, self.shown, self.fullscreen);
         }
         match ev {
             Ev::Cover => {
@@ -736,7 +754,12 @@ impl App {
         if self.expanded && self.hover {
             return;
         }
-        if self.game && !t.shows_in_games() {
+        if self.fullscreen {
+            if t.waits_for_fullscreen() {
+                if let Transient::Agent(a) = t {
+                    self.deferred_alert = Some(a);
+                }
+            }
             return;
         }
         self.expanded = false;
@@ -748,7 +771,7 @@ impl App {
 
     /// Hide (or restore) Windows' own volume pop-up to match the settings.
     fn apply_osd(&mut self) {
-        let want = self.s.hide_system_osd && (self.s.volume_hud || self.s.brightness_hud);
+        let want = self.s.hide_system_osd && (self.s.volume_hud || self.s.brightness_hud) && !self.fullscreen;
         if want && !self.osd_hidden {
             if osd::hide().is_some() {
                 self.osd_hidden = true;

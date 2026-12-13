@@ -75,6 +75,7 @@ pub fn start(hwnd: HWND, msg: u32) {
                 let ready = st.ready;
                 if let Some((name, was)) = st.devices.get_mut(&id) {
                     if *was != conn {
+                        log!("bluetooth: {} connected={}", name, conn);
                         *was = conn;
                         if ready && !name.is_empty() {
                             EVENTS.lock().unwrap().push_back((name.clone(), conn));
@@ -88,7 +89,9 @@ pub fn start(hwnd: HWND, msg: u32) {
 
         let s = state.clone();
         let _ = watcher.EnumerationCompleted(&TypedEventHandler::<DeviceWatcher, IInspectable>::new(move |_, _| {
-            s.lock().unwrap().ready = true;
+            let mut st = s.lock().unwrap();
+            st.ready = true;
+            log!("bluetooth: {} paired devices, {} connected", st.devices.len(), st.devices.values().filter(|d| d.1).count());
             Ok(())
         }));
 
