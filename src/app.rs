@@ -24,7 +24,9 @@ use crate::coverage::{self, PxRect};
 use crate::gfx::{Align, Color, Frame, Gfx, Rect, Weight};
 use crate::media::{self, Media, MediaInfo};
 use crate::settings::{self, Settings, Style};
-use crate::{autostart, glass, mousehook, shape, tray};
+use crate::agent::{self, Alert, AlertKind};
+use crate::power::Power;
+use crate::{audio, autostart, bluetooth, glass, mousehook, osd, power, privacy, shape, tray};
 
 // ---------------------------------------------------------------------------
 // Messages, timers, events
@@ -35,6 +37,11 @@ const WM_APP_EDGE: u32 = WM_APP + 2;
 const WM_APP_MEDIA: u32 = WM_APP + 3;
 const WM_APP_TRAY: u32 = WM_APP + 4;
 const WM_APP_SETTINGS: u32 = WM_APP + 5;
+const WM_APP_VOLUME: u32 = WM_APP + 6;
+const WM_APP_KEY: u32 = WM_APP + 7;
+const WM_APP_PRIVACY: u32 = WM_APP + 8;
+const WM_APP_BT: u32 = WM_APP + 9;
+const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
@@ -45,6 +52,8 @@ const T_HOVER: usize = 4; // hover before expanding
 const T_COLLAPSE: usize = 5; // leave before collapsing
 const T_VIS: usize = 6; // visualizer frames
 const T_TICK: usize = 7; // clock / progress bar while expanded
+const T_TRANSIENT: usize = 8; // pop-up (HUD / alert) lifetime
+const T_CAPS: usize = 9; // read Caps Lock state after the key settles
 
 #[derive(Debug)]
 enum Ev {
@@ -60,6 +69,12 @@ enum Ev {
     Settings,
     Display,
     TaskbarCreated,
+    Volume,
+    Power(Power),
+    Caps,
+    Privacy,
+    Bluetooth,
+    Agent(Alert),
 }
 
 thread_local! {
@@ -92,6 +107,23 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_APP_MEDIA => push(Ev::Media),
             WM_APP_TRAY => push(Ev::Tray(lp.0 as u32 & 0xFFFF)),
             WM_APP_SETTINGS => push(Ev::Settings),
+            WM_APP_VOLUME => push(Ev::Volume),
+            WM_APP_KEY => push(Ev::Caps),
+            WM_APP_PRIVACY => push(Ev::Privacy),
+            WM_APP_BT => push(Ev::Bluetooth),
+            WM_POWERBROADCAST if wp.0 == PBT_POWERSETTINGCHANGE => {
+                if let Some(p) = power::decode(lp) {
+                    push(Ev::Power(p));
+                }
+                return LRESULT(1);
+            }
+            WM_COPYDATA => {
+                if let Some(a) = agent::decode(lp) {
+                    push(Ev::Agent(a));
+                    return LRESULT(1);
+                }
+                return LRESULT(0);
+            }
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
                 push(Ev::Display);
                 return LRESULT(0);
@@ -124,6 +156,46 @@ const GLYPH_PREV: char = '\u{E892}';
 const GLYPH_NEXT: char = '\u{E893}';
 const GLYPH_SETTINGS: char = '\u{E713}';
 const GLYPH_MUSIC: char = '\u{E8D6}';
+const GLYPH_MUTE: char = '\u{E74F}';
+const GLYPH_VOL: [char; 4] = ['\u{E992}', '\u{E993}', '\u{E994}', '\u{E995}'];
+const GLYPH_BRIGHTNESS: char = '\u{E706}';
+const GLYPH_BLUETOOTH: char = '\u{E702}';
+const GLYPH_MIC: char = '\u{E720}';
+const GLYPH_CAMERA: char = '\u{E722}';
+const GLYPH_BOLT: char = '\u{E945}';
+const GLYPH_UP: char = '\u{E74A}';
+const GLYPH_FORWARD: char = '\u{E72A}';
+
+const CLAUDE: Color = Color::rgba(0.851, 0.467, 0.341, 1.0);
+const GREEN: Color = Color::rgba(0.19, 0.82, 0.35, 1.0);
+const RED: Color = Color::rgba(1.0, 0.27, 0.23, 1.0);
+const ORANGE: Color = Color::rgba(1.0, 0.62, 0.04, 1.0);
+const BLUE: Color = Color::rgba(0.04, 0.52, 1.0, 1.0);
+
+/// Short-lived pop-ups shown in the notch.
+#[derive(Clone, Debug)]
+enum Transient {
+    Volume { level: f32, muted: bool },
+    Brightness(u32),
+    Battery { percent: u32, charging: bool, low: bool },
+    Caps(bool),
+    Bluetooth { name: String, connected: bool },
+    Privacy { mic: bool, app: String },
+    Agent(Alert),
+}
+
+impl Transient {
+    fn size(&self) -> (f32, f32) {
+        match self {
+            Transient::Agent(_) => (420.0, 74.0),
+            _ => (300.0, 44.0),
+        }
+    }
+    /// Volume and brightness still show during full-screen games and movies.
+    fn shows_in_games(&self) -> bool {
+        matches!(self, Transient::Volume { .. } | Transient::Brightness(_))
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Btn {
@@ -131,6 +203,7 @@ enum Btn {
     PlayPause,
     Next,
     Settings,
+    Agent,
 }
 
 // ---------------------------------------------------------------------------
@@ -210,6 +283,16 @@ pub struct App {
     last_tick: Option<Instant>,
     dirty: bool,
     start: Instant,
+
+    // Phase 2: pop-ups and indicators.
+    transient: Option<Transient>,
+    pending_alert: Option<Alert>,
+    on_ac: Option<bool>,
+    battery: Option<u32>,
+    brightness: Option<u32>,
+    privacy: privacy::Privacy,
+    osd_hidden: bool,
+    osd_watchdog: bool,
 }
 
 impl App {
@@ -258,6 +341,10 @@ impl App {
             let (s, settings_error) = settings::load();
             let tray = tray::Tray::new(owner, WM_APP_TRAY);
             let media = Media::start(hwnd, WM_APP_MEDIA);
+            audio::start(hwnd, WM_APP_VOLUME);
+            power::register(hwnd);
+            privacy::start(hwnd, WM_APP_PRIVACY);
+            bluetooth::start(hwnd, WM_APP_BT);
             let gfx = Gfx::new(hwnd)?;
 
             let mut app = Self {
@@ -289,11 +376,21 @@ impl App {
                 last_tick: None,
                 dirty: true,
                 start: Instant::now(),
+                transient: None,
+                pending_alert: None,
+                on_ac: None,
+                battery: None,
+                brightness: None,
+                privacy: privacy::Privacy::default(),
+                osd_hidden: false,
+                osd_watchdog: false,
             };
             app.apply_style();
             app.layout_window();
             coverage::install(hwnd, WM_APP_COVER);
-            mousehook::start(hwnd, WM_APP_EDGE);
+            let caps_msg = if app.s.caps_lock_hud { WM_APP_KEY } else { 0 };
+            mousehook::start(hwnd, WM_APP_EDGE, caps_msg);
+            app.apply_osd();
             settings::watch(hwnd.0 as isize, WM_APP_SETTINGS);
             app.check_cover();
             app.update_targets();
@@ -340,7 +437,7 @@ impl App {
     fn layout_window(&mut self) {
         self.mon = pick_monitor(self.s.monitor);
         let sc = self.mon.scale;
-        self.win_w = self.s.expanded_width.max(self.s.collapsed_width + self.s.collapsed_height * 2.4) + self.ear() * 2.0 + 8.0;
+        self.win_w = self.s.expanded_width.max(self.s.collapsed_width + self.s.collapsed_height * 2.4).max(420.0) + self.ear() * 2.0 + 8.0;
         self.win_h = self.s.expanded_height.max(self.s.collapsed_height) + 8.0;
         let pw = (self.win_w * sc).ceil() as i32;
         let ph = (self.win_h * sc).ceil() as i32;
@@ -391,6 +488,10 @@ impl App {
         if !self.s.auto_hide {
             return false;
         }
+        let transient_ok = |t: &Transient| !self.game || t.shows_in_games();
+        if self.transient.as_ref().is_some_and(transient_ok) {
+            return false;
+        }
         if self.game && !self.s.peek_in_games {
             return self.covered;
         }
@@ -418,7 +519,13 @@ impl App {
             self.expanded = false;
         }
         let (cw, ch) = self.collapsed_size();
-        let (tw, th) = if self.expanded { (self.s.expanded_width, self.s.expanded_height) } else { (cw, ch) };
+        let (tw, th) = if self.expanded {
+            (self.s.expanded_width, self.s.expanded_height)
+        } else if let Some(t) = &self.transient {
+            t.size()
+        } else {
+            (cw, ch)
+        };
         self.w.set(tw);
         self.h.set(th);
         let top_target = if hide { -(th.max(self.h.pos) + self.ear() + 6.0) } else { 0.0 };
@@ -481,6 +588,12 @@ impl App {
             }
             Ev::Timer(T_COVER) => {
                 self.kill_timer(T_COVER);
+                if let Some(a) = &self.pending_alert {
+                    if a.hwnd != 0 && unsafe { GetForegroundWindow() }.0 as isize == a.hwnd {
+                        self.pending_alert = None;
+                        self.dirty = true;
+                    }
+                }
                 self.check_cover();
                 self.update_targets();
             }
@@ -504,6 +617,9 @@ impl App {
             }
             Ev::MouseMove(x, y) => self.on_mouse_move(x, y),
             Ev::MouseLeave => {
+                if matches!(self.transient, Some(Transient::Agent(_))) {
+                    self.set_timer(T_TRANSIENT, 2500);
+                }
                 self.hover = false;
                 self.hovered_btn = None;
                 self.pressed_btn = None;
@@ -518,6 +634,8 @@ impl App {
             Ev::Timer(T_HOVER) => {
                 self.kill_timer(T_HOVER);
                 if self.hover {
+                    self.kill_timer(T_TRANSIENT);
+                    self.transient = None;
                     self.expanded = true;
                     self.update_targets();
                 }
@@ -539,7 +657,6 @@ impl App {
                 }
             }
             Ev::Timer(T_VIS) | Ev::Timer(T_TICK) => self.dirty = true,
-            Ev::Timer(_) => {}
             Ev::Click(x, y) => self.on_click(x, y),
             Ev::RightClick => self.show_menu(),
             Ev::Media => {
@@ -562,8 +679,154 @@ impl App {
                 self.check_cover();
                 self.update_targets();
             }
-            Ev::TaskbarCreated => self.tray.add(),
+            Ev::TaskbarCreated => {
+                self.tray.add();
+                // Explorer restarted: its OSD window is new.
+                self.osd_hidden = false;
+                self.apply_osd();
+            }
+            Ev::Timer(T_TRANSIENT) => {
+                self.kill_timer(T_TRANSIENT);
+                self.transient = None;
+                self.update_targets();
+            }
+            Ev::Volume => {
+                if self.s.volume_hud {
+                    self.apply_osd();
+                    let (level, muted) = audio::current();
+                    self.show_transient(Transient::Volume { level, muted });
+                }
+            }
+            Ev::Power(p) => self.on_power(p),
+            Ev::Caps => self.set_timer(T_CAPS, 30),
+            Ev::Timer(T_CAPS) => {
+                self.kill_timer(T_CAPS);
+                let on = unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 != 0;
+                self.show_transient(Transient::Caps(on));
+            }
+            Ev::Privacy => {
+                let now = privacy::current();
+                if self.s.privacy_indicators {
+                    if let (Some(app), None) = (&now.mic, &self.privacy.mic) {
+                        self.show_transient(Transient::Privacy { mic: true, app: app.clone() });
+                    }
+                    if let (Some(app), None) = (&now.cam, &self.privacy.cam) {
+                        self.show_transient(Transient::Privacy { mic: false, app: app.clone() });
+                    }
+                }
+                self.privacy = now;
+                self.dirty = true;
+            }
+            Ev::Bluetooth => {
+                for (name, connected) in bluetooth::take_events() {
+                    if self.s.bluetooth_hud {
+                        self.show_transient(Transient::Bluetooth { name, connected });
+                    }
+                }
+            }
+            Ev::Agent(alert) => self.on_agent(alert),
+            Ev::Timer(_) => {}
         }
+    }
+
+    // ----- phase 2 ----------------------------------------------------------
+
+    fn show_transient(&mut self, t: Transient) {
+        // The cursor is in the expanded notch: don't yank it into a pop-up.
+        if self.expanded && self.hover {
+            return;
+        }
+        if self.game && !t.shows_in_games() {
+            return;
+        }
+        self.expanded = false;
+        let ms = if matches!(t, Transient::Agent(_)) { self.s.agent_alert_duration_ms } else { self.s.hud_duration_ms };
+        self.transient = Some(t);
+        self.set_timer(T_TRANSIENT, ms);
+        self.update_targets();
+    }
+
+    /// Hide (or restore) Windows' own volume pop-up to match the settings.
+    fn apply_osd(&mut self) {
+        let want = self.s.hide_system_osd && (self.s.volume_hud || self.s.brightness_hud);
+        if want && !self.osd_hidden {
+            if osd::hide().is_some() {
+                self.osd_hidden = true;
+                if !self.osd_watchdog {
+                    osd::spawn_watchdog();
+                    self.osd_watchdog = true;
+                }
+            }
+        } else if !want && self.osd_hidden {
+            osd::restore();
+            self.osd_hidden = false;
+        }
+    }
+
+    fn on_power(&mut self, p: Power) {
+        match p {
+            Power::Brightness(b) => {
+                let changed = self.brightness.is_some_and(|old| old != b);
+                self.brightness = Some(b);
+                if changed && self.s.brightness_hud {
+                    self.apply_osd();
+                    self.show_transient(Transient::Brightness(b));
+                }
+            }
+            Power::Ac(ac) => {
+                let changed = self.on_ac.is_some_and(|old| old != ac);
+                self.on_ac = Some(ac);
+                if changed && self.s.battery_alerts && power::has_battery() {
+                    let percent = self.battery.unwrap_or(0);
+                    self.show_transient(Transient::Battery { percent, charging: ac, low: false });
+                }
+            }
+            Power::BatteryPercent(pct) => {
+                let prev = self.battery;
+                self.battery = Some(pct);
+                let low = self.s.low_battery_percent;
+                let crossed = |limit: u32| prev.is_some_and(|old| old > limit) && pct <= limit;
+                if self.s.battery_alerts && self.on_ac == Some(false) && (crossed(low) || crossed(10)) {
+                    self.show_transient(Transient::Battery { percent: pct, charging: false, low: true });
+                }
+                self.dirty = true;
+            }
+        }
+    }
+
+    fn on_agent(&mut self, alert: Alert) {
+        if !self.s.agent_alerts || (alert.kind == AlertKind::Finished && !self.s.agent_alert_on_finish) {
+            return;
+        }
+        // A finished turn in the window you're already looking at needs no alert.
+        // "Needs you" always shows: one app window can hold several sessions.
+        let looking = alert.hwnd != 0 && unsafe { GetForegroundWindow() }.0 as isize == alert.hwnd;
+        if looking && alert.kind == AlertKind::Finished {
+            return;
+        }
+        self.pending_alert = Some(alert.clone());
+        self.show_transient(Transient::Agent(alert));
+    }
+
+    /// Bring the window Claude Code runs in to the front.
+    fn open_alert(&mut self) {
+        if let Some(a) = self.pending_alert.take() {
+            if a.hwnd != 0 {
+                let h = HWND(a.hwnd as _);
+                unsafe {
+                    if IsIconic(h).as_bool() {
+                        let _ = ShowWindow(h, SW_RESTORE);
+                    }
+                    let _ = SetForegroundWindow(h);
+                }
+            }
+        }
+        if matches!(self.transient, Some(Transient::Agent(_))) {
+            self.kill_timer(T_TRANSIENT);
+            self.transient = None;
+        }
+        self.expanded = false;
+        self.update_targets();
     }
 
     fn on_mouse_move(&mut self, x: i32, y: i32) {
@@ -581,7 +844,11 @@ impl App {
         }
         self.kill_timer(T_HIDE);
         self.kill_timer(T_COLLAPSE);
-        if !self.expanded && !self.timer_pending(T_HOVER) {
+        let over_alert = matches!(self.transient, Some(Transient::Agent(_)));
+        if over_alert {
+            // Keep the alert while the cursor is on it.
+            self.kill_timer(T_TRANSIENT);
+        } else if !self.expanded && !self.timer_pending(T_HOVER) {
             self.set_timer(T_HOVER, self.s.hover_expand_delay_ms);
         }
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
@@ -594,6 +861,10 @@ impl App {
 
     fn on_click(&mut self, x: i32, y: i32) {
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
+        if !self.expanded && matches!(self.transient, Some(Transient::Agent(_))) {
+            self.open_alert();
+            return;
+        }
         if !self.expanded {
             self.kill_timer(T_HOVER);
             self.expanded = true;
@@ -611,6 +882,7 @@ impl App {
             Btn::Next => self.media.send(media::Cmd::Next),
             Btn::Prev => self.media.send(media::Cmd::Prev),
             Btn::Settings => self.show_menu(),
+            Btn::Agent => self.open_alert(),
         }
         self.dirty = true;
     }
@@ -622,6 +894,7 @@ impl App {
             self.s = s;
         }
         self.apply_style();
+        self.apply_osd();
         self.layout_window();
         self.check_cover();
         self.update_targets();
@@ -632,8 +905,11 @@ impl App {
         const ID_GLASS: u32 = 11;
         const ID_STARTUP: u32 = 12;
         const ID_SETTINGS: u32 = 13;
+        const ID_CLAUDE: u32 = 14;
+        const ID_OSD: u32 = 15;
         const ID_QUIT: u32 = 19;
         let autostart_on = autostart::is_enabled();
+        let claude_on = agent::hooks_installed();
         let title = format!("LWK Notch {}", env!("CARGO_PKG_VERSION"));
         let error = self.settings_error.clone();
         let mut items = vec![tray::Item::Action { id: 1, label: &title, checked: false, enabled: false }];
@@ -645,6 +921,9 @@ impl App {
             tray::Item::Action { id: ID_AUTOHIDE, label: "Auto-hide when covered", checked: self.s.auto_hide, enabled: true },
             tray::Item::Action { id: ID_GLASS, label: "Glass style", checked: self.s.style == Style::Glass, enabled: true },
             tray::Item::Action { id: ID_STARTUP, label: "Start with Windows", checked: autostart_on, enabled: true },
+            tray::Item::Separator,
+            tray::Item::Action { id: ID_CLAUDE, label: "Claude Code alerts", checked: claude_on, enabled: true },
+            tray::Item::Action { id: ID_OSD, label: "Hide Windows volume pop-up", checked: self.s.hide_system_osd, enabled: true },
             tray::Item::Separator,
             tray::Item::Action { id: ID_SETTINGS, label: "Open settings file", checked: false, enabled: true },
             tray::Item::Separator,
@@ -663,8 +942,20 @@ impl App {
                 self.apply_style();
             }
             Some(ID_STARTUP) => autostart::set_enabled(!autostart_on),
+            Some(ID_CLAUDE) => {
+                if let Err(e) = agent::set_hooks(!claude_on) {
+                    let msg = HSTRING::from(format!("Couldn't update Claude Code settings:\n{e}"));
+                    unsafe { MessageBoxW(None, &msg, w!("LWK Notch"), MB_ICONWARNING) };
+                }
+            }
+            Some(ID_OSD) => {
+                self.s.hide_system_osd = !self.s.hide_system_osd;
+                settings::save(&self.s);
+                self.apply_osd();
+            }
             Some(ID_SETTINGS) => open_settings_file(),
             Some(ID_QUIT) => unsafe {
+                osd::restore();
                 self.tray.remove();
                 let _ = DestroyWindow(self.hwnd);
             },
@@ -735,6 +1026,14 @@ impl App {
         let body = Rect::new(cx - w / 2.0, top, w, h);
         f.push_clip(body);
 
+        if let (Some(t), false) = (self.transient.clone(), self.expanded) {
+            let (tw, th) = t.size();
+            let closeness = 1.0 - ((w - tw).abs() + (h - th).abs()) / 60.0;
+            let a = closeness.clamp(0.0, 1.0).powf(1.5);
+            self.draw_transient(f, &t, Rect::new(cx - tw / 2.0, top, tw, th), a);
+            f.pop_clip();
+            return;
+        }
         let collapsed_alpha = (1.0 - p * 2.5).clamp(0.0, 1.0);
         let expanded_alpha = ((p - 0.45) / 0.55).clamp(0.0, 1.0);
         if collapsed_alpha > 0.0 {
@@ -750,12 +1049,34 @@ impl App {
         f.pop_clip();
     }
 
+    /// Status dots: mic (orange), camera (green), Claude waiting (Claude orange).
+    fn indicator_dots(&self) -> Vec<Color> {
+        let mut v = Vec::new();
+        if self.s.privacy_indicators && self.privacy.mic.is_some() {
+            v.push(ORANGE);
+        }
+        if self.s.privacy_indicators && self.privacy.cam.is_some() {
+            v.push(GREEN);
+        }
+        if self.pending_alert.is_some() {
+            v.push(CLAUDE);
+        }
+        v
+    }
+
     fn draw_collapsed(&mut self, f: &mut Frame, body: Rect, a: f32) {
+        let ch = self.s.collapsed_height;
+        let pad = (ch - 20.0) / 2.0 + 4.0;
+        let dots = self.indicator_dots();
+        let dots_w = dots.len() as f32 * 10.0;
+        for (i, c) in dots.iter().enumerate() {
+            let x = body.right() - pad - 3.5 - i as f32 * 10.0;
+            f.fill_circle(x, body.y + ch / 2.0, 3.5, c.with_alpha(a));
+        }
         if !self.info.has_session {
             return;
         }
-        let ch = self.s.collapsed_height;
-        let pad = (ch - 20.0) / 2.0 + 4.0;
+        let pad_right = pad + dots_w;
         let art_size = ch - 12.0;
         let art = Rect::new(body.x + pad, body.y + (ch - art_size) / 2.0, art_size, art_size);
         match &self.info.art {
@@ -768,7 +1089,7 @@ impl App {
         let bw = 3.0;
         let gap = 2.5;
         let total = bars as f32 * bw + (bars - 1) as f32 * gap;
-        let bx = body.right() - pad - total;
+        let bx = body.right() - pad_right - total;
         let mid = body.y + ch / 2.0;
         let t = self.start.elapsed().as_secs_f32();
         for i in 0..bars {
@@ -795,10 +1116,33 @@ impl App {
         let pad = 18.0;
         // Header: date + time on the left, settings on the right.
         let header = Rect::new(r.x + pad, r.y + 8.0, r.w - pad * 2.0, 22.0);
-        let clock = format!("{}  ·  {}", local_date(), local_time());
-        f.text(&clock, header, 12.0, Weight::Semibold, Align::Left, Color::white(0.55 * a));
         let gear = Rect::new(r.right() - pad - 24.0, header.y - 1.0, 24.0, 24.0);
         self.button(f, gear, Btn::Settings, GLYPH_SETTINGS, 12.0, a);
+        // Battery, left of the gear.
+        let mut right = gear.x - 6.0;
+        if let (Some(pct), true) = (self.battery, power::has_battery()) {
+            let charging = self.on_ac == Some(true);
+            let txt = format!("{pct}%");
+            let tw = f.measure(&txt, 11.5, Weight::Semibold) + 2.0;
+            let icon = Rect::new(right - 24.0, header.cy() - 5.5, 20.0, 11.0);
+            draw_battery(f, icon, pct, charging, a);
+            f.text(&txt, Rect::new(icon.x - tw - 4.0, header.y, tw, header.h), 11.5, Weight::Semibold, Align::Right, Color::white(0.55 * a));
+            right = icon.x - tw - 12.0;
+        }
+        let left = Rect::new(header.x, header.y, right - header.x, header.h);
+        if let Some(alert) = self.pending_alert.clone() {
+            // Claude is waiting: the header becomes a button to jump there.
+            self.buttons.push((left, Btn::Agent));
+            if self.hovered_btn == Some(Btn::Agent) {
+                f.fill_round(Rect::new(left.x - 6.0, left.y - 1.0, left.w + 6.0, left.h + 2.0), 8.0, Color::white(0.08 * a));
+            }
+            draw_sparkle(f, left.x + 7.0, left.cy(), 6.0, CLAUDE.with_alpha(a));
+            let tr = Rect::new(left.x + 18.0, left.y, left.w - 18.0, left.h);
+            f.text(&alert.title, tr, 12.0, Weight::Semibold, Align::Left, CLAUDE.with_alpha(a));
+        } else {
+            let clock = format!("{}  ·  {}", local_date(), local_time());
+            f.text(&clock, left, 12.0, Weight::Semibold, Align::Left, Color::white(0.55 * a));
+        }
 
         let content_y = r.y + 38.0;
         if !self.info.has_session {
@@ -848,6 +1192,87 @@ impl App {
         self.button(f, Rect::new(mid - size / 2.0 + 52.0, cy, size, size), Btn::Next, GLYPH_NEXT, 15.0, a * if self.info.can_next { 1.0 } else { 0.4 });
     }
 
+    fn draw_transient(&mut self, f: &mut Frame, t: &Transient, r: Rect, a: f32) {
+        if a <= 0.0 {
+            return;
+        }
+        let pad = 16.0;
+        let icon = Rect::new(r.x + pad - 2.0, r.y, 24.0, r.h);
+        let text_x = icon.right() + 8.0;
+        let value_w = 46.0;
+        match t {
+            Transient::Volume { level, muted } => {
+                let glyph = if *muted || *level <= 0.001 { GLYPH_MUTE } else { GLYPH_VOL[((level * 3.0).ceil() as usize).min(3)] };
+                f.icon(glyph, icon, 15.0, Color::white(0.95 * a));
+                let fill = if *muted { 0.0 } else { *level };
+                self.hud_bar(f, r, text_x, value_w, fill, Color::white(if *muted { 0.4 } else { 0.95 }), a);
+                let label = if *muted { "Muted".to_string() } else { format!("{}", (level * 100.0).round() as u32) };
+                f.text(&label, Rect::new(r.right() - pad - value_w, r.y, value_w, r.h), 12.5, Weight::Semibold, Align::Right, Color::white(0.9 * a));
+            }
+            Transient::Brightness(b) => {
+                f.icon(GLYPH_BRIGHTNESS, icon, 16.0, Color::white(0.95 * a));
+                self.hud_bar(f, r, text_x, value_w, *b as f32 / 100.0, Color::rgba(1.0, 0.92, 0.55, 1.0), a);
+                f.text(&format!("{b}"), Rect::new(r.right() - pad - value_w, r.y, value_w, r.h), 12.5, Weight::Semibold, Align::Right, Color::white(0.9 * a));
+            }
+            Transient::Battery { percent, charging, low } => {
+                let bat = Rect::new(icon.x, r.cy() - 6.0, 24.0, 12.0);
+                draw_battery(f, bat, *percent, *charging, a);
+                let (label, color) = if *charging {
+                    ("Charging", GREEN)
+                } else if *low {
+                    ("Battery low", RED)
+                } else {
+                    ("On battery", Color::white(0.95))
+                };
+                f.text(label, Rect::new(text_x + 4.0, r.y, r.w - text_x - value_w, r.h), 13.0, Weight::Semibold, Align::Left, color.with_alpha(a));
+                f.text(&format!("{percent}%"), Rect::new(r.right() - pad - value_w, r.y, value_w, r.h), 13.0, Weight::Semibold, Align::Right, color.with_alpha(a));
+            }
+            Transient::Caps(on) => {
+                let key = Rect::new(icon.x + 2.0, r.cy() - 10.0, 20.0, 20.0);
+                f.stroke_round(key, 5.0, Color::white(0.8 * a), 1.4);
+                f.icon(GLYPH_UP, key, 10.0, Color::white(0.95 * a));
+                f.text("Caps Lock", Rect::new(text_x, r.y, 150.0, r.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+                let (label, c) = if *on { ("On", GREEN) } else { ("Off", Color::white(0.5)) };
+                f.text(label, Rect::new(r.right() - pad - value_w, r.y, value_w, r.h), 13.0, Weight::Semibold, Align::Right, c.with_alpha(a));
+            }
+            Transient::Bluetooth { name, connected } => {
+                f.icon(GLYPH_BLUETOOTH, icon, 15.0, BLUE.with_alpha(a));
+                let status = if *connected { "Connected" } else { "Disconnected" };
+                let sw = 92.0;
+                f.text(name, Rect::new(text_x, r.y, r.right() - pad - sw - text_x - 6.0, r.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+                let c = if *connected { GREEN } else { Color::white(0.5) };
+                f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
+            }
+            Transient::Privacy { mic, app } => {
+                let (glyph, c, what) = if *mic { (GLYPH_MIC, ORANGE, "microphone") } else { (GLYPH_CAMERA, GREEN, "camera") };
+                f.icon(glyph, icon, 15.0, c.with_alpha(a));
+                let label = format!("{app} is using your {what}");
+                f.text(&label, Rect::new(text_x, r.y, r.right() - pad - text_x, r.h), 12.5, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+            }
+            Transient::Agent(alert) => {
+                let hovered = self.hover;
+                draw_sparkle(f, r.x + 34.0, r.cy(), 13.0, CLAUDE.with_alpha(a));
+                let tx = r.x + 62.0;
+                let tw = r.right() - 44.0 - tx;
+                f.text(&alert.title, Rect::new(tx, r.y + 13.0, tw, 22.0), 14.0, Weight::Semibold, Align::Left, Color::white(0.97 * a));
+                f.text(&alert.body, Rect::new(tx, r.y + 36.0, tw, 20.0), 12.0, Weight::Regular, Align::Left, Color::white(0.62 * a));
+                let go = Rect::new(r.right() - 40.0, r.cy() - 14.0, 28.0, 28.0);
+                if hovered {
+                    f.fill_circle(go.cx(), go.cy(), 14.0, Color::white(0.12 * a));
+                }
+                f.icon(GLYPH_FORWARD, go, 12.0, Color::white(0.85 * a));
+            }
+        }
+    }
+
+    fn hud_bar(&self, f: &mut Frame, r: Rect, x: f32, value_w: f32, fill: f32, c: Color, a: f32) {
+        let bar = Rect::new(x + 4.0, r.cy() - 3.0, r.right() - 16.0 - value_w - x - 10.0, 6.0);
+        f.fill_round(bar, 3.0, Color::white(0.16 * a));
+        if fill > 0.0 {
+            f.fill_round(Rect::new(bar.x, bar.y, (bar.w * fill.clamp(0.0, 1.0)).max(6.0), bar.h), 3.0, c.with_alpha(a));
+        }
+    }
+
     fn button(&mut self, f: &mut Frame, r: Rect, btn: Btn, glyph: char, size: f32, a: f32) {
         if self.hovered_btn == Some(btn) {
             f.fill_circle(r.cx(), r.cy(), r.w / 2.0, Color::white(0.12 * a));
@@ -855,6 +1280,33 @@ impl App {
         f.icon(glyph, r, size, Color::white(0.92 * a));
         self.buttons.push((r, btn));
     }
+}
+
+/// Small battery icon with fill level and a bolt while charging.
+fn draw_battery(f: &mut Frame, r: Rect, pct: u32, charging: bool, a: f32) {
+    let low = pct <= 20 && !charging;
+    let c = if charging { GREEN } else if low { RED } else { Color::white(0.9) };
+    let body = Rect::new(r.x, r.y, r.w - 2.5, r.h);
+    f.stroke_round(body, 3.0, Color::white(0.55 * a), 1.0);
+    f.fill_round(Rect::new(body.right() + 0.5, r.cy() - 2.5, 2.0, 5.0), 1.0, Color::white(0.55 * a));
+    let inner = Rect::new(body.x + 2.0, body.y + 2.0, (body.w - 4.0) * (pct.min(100) as f32 / 100.0), body.h - 4.0);
+    if inner.w > 0.5 {
+        f.fill_round(inner, 1.5, c.with_alpha(a));
+    }
+    if charging {
+        f.icon(GLYPH_BOLT, body, r.h * 0.8, Color::white(a));
+    }
+}
+
+/// Claude-style sparkle: four rays crossing at the center.
+fn draw_sparkle(f: &mut Frame, cx: f32, cy: f32, r: f32, c: Color) {
+    for i in 0..4 {
+        let ang = i as f32 * std::f32::consts::PI / 4.0;
+        let len = if i % 2 == 0 { r } else { r * 0.78 };
+        let (dx, dy) = (ang.cos() * len, ang.sin() * len);
+        f.line(cx - dx, cy - dy, cx + dx, cy + dy, c, r * 0.28);
+    }
+    f.fill_circle(cx, cy, r * 0.22, c);
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {

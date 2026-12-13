@@ -56,6 +56,31 @@ pub struct Settings {
 
     /// Process names (e.g. "Rainmeter.exe") whose windows never hide the notch.
     pub ignored_apps: Vec<String>,
+
+    /// Show volume changes in the notch.
+    pub volume_hud: bool,
+    /// Show brightness changes in the notch.
+    pub brightness_hud: bool,
+    /// Hide Windows' own volume/brightness pop-up (Windows 10).
+    pub hide_system_osd: bool,
+    /// How long volume/brightness/status pop-ups stay.
+    pub hud_duration_ms: u32,
+    /// Charging / unplugged / low-battery pop-ups.
+    pub battery_alerts: bool,
+    /// Battery level that counts as low.
+    pub low_battery_percent: u32,
+    /// Caps Lock on/off pop-up.
+    pub caps_lock_hud: bool,
+    /// Bluetooth connected/disconnected pop-up.
+    pub bluetooth_hud: bool,
+    /// Mic / camera in-use dots and pop-up.
+    pub privacy_indicators: bool,
+    /// Claude Code alerts (needs the hooks set up from the tray menu).
+    pub agent_alerts: bool,
+    /// Also alert when Claude finishes a turn (not only when it needs you).
+    pub agent_alert_on_finish: bool,
+    /// How long agent alerts stay before sliding away.
+    pub agent_alert_duration_ms: u32,
 }
 
 impl Default for Settings {
@@ -79,6 +104,18 @@ impl Default for Settings {
             animation_speed: 1.0,
             show_visualizer: true,
             ignored_apps: vec![],
+            volume_hud: true,
+            brightness_hud: true,
+            hide_system_osd: true,
+            hud_duration_ms: 1600,
+            battery_alerts: true,
+            low_battery_percent: 20,
+            caps_lock_hud: true,
+            bluetooth_hud: true,
+            privacy_indicators: true,
+            agent_alerts: true,
+            agent_alert_on_finish: true,
+            agent_alert_duration_ms: 7000,
         }
     }
 }
@@ -97,6 +134,9 @@ impl Settings {
         self.hover_expand_delay_ms = self.hover_expand_delay_ms.clamp(0, 3000);
         self.collapse_delay_ms = self.collapse_delay_ms.clamp(0, 5000);
         self.animation_speed = self.animation_speed.clamp(0.25, 4.0);
+        self.hud_duration_ms = self.hud_duration_ms.clamp(500, 10000);
+        self.low_battery_percent = self.low_battery_percent.clamp(1, 99);
+        self.agent_alert_duration_ms = self.agent_alert_duration_ms.clamp(1000, 60000);
         self
     }
 }

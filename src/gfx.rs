@@ -111,6 +111,7 @@ pub struct Gfx {
     icon_font: HSTRING,
     /// Cached GPU bitmap for the current album art, keyed by a caller id.
     image_cache: Option<(u64, ID2D1Bitmap)>,
+    round_stroke: Option<ID2D1StrokeStyle>,
     dpi: f32,
 }
 
@@ -131,6 +132,7 @@ impl Gfx {
                 text_font,
                 icon_font,
                 image_cache: None,
+                round_stroke: None,
                 dpi: 96.0,
             })
         }
@@ -303,6 +305,26 @@ impl Frame<'_> {
     pub fn stroke_round(&mut self, r: Rect, radius: f32, c: Color, width: f32) {
         let rr = D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: radius, radiusY: radius };
         unsafe { self.t.DrawRoundedRectangle(&rr, self.brush(c), width, None) };
+    }
+
+    /// A line with round caps.
+    pub fn line(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, c: Color, width: f32) {
+        unsafe {
+            if self.g.round_stroke.is_none() {
+                let props = D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    dashCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_ROUND,
+                    miterLimit: 1.0,
+                    dashStyle: D2D1_DASH_STYLE_SOLID,
+                    dashOffset: 0.0,
+                };
+                self.g.round_stroke = self.g.factory.CreateStrokeStyle(&props, None).ok();
+            }
+            let style = self.g.round_stroke.clone();
+            self.t.DrawLine(Vector2 { X: x1, Y: y1 }, Vector2 { X: x2, Y: y2 }, self.brush(c), width, style.as_ref());
+        }
     }
 
     pub fn fill_circle(&mut self, cx: f32, cy: f32, radius: f32, c: Color) {

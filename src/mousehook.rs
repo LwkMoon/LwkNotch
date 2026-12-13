@@ -18,6 +18,7 @@ static ZONE_LEFT: AtomicI32 = AtomicI32::new(0);
 static ZONE_RIGHT: AtomicI32 = AtomicI32::new(0);
 static ZONE_TOP: AtomicI32 = AtomicI32::new(0);
 static IN_ZONE: AtomicBool = AtomicBool::new(false);
+static KEY_MSG: AtomicU32 = AtomicU32::new(0);
 
 /// wparam values of the posted message.
 pub const EDGE_LEAVE: usize = 0;
@@ -27,9 +28,11 @@ pub const EDGE_CLICK: usize = 2;
 const CMD_INSTALL: u32 = WM_USER + 1;
 const CMD_REMOVE: u32 = WM_USER + 2;
 
-pub fn start(hwnd: HWND, msg: u32) {
+/// `key_msg` (if non-zero) is posted when Caps Lock is released.
+pub fn start(hwnd: HWND, msg: u32, key_msg: u32) {
     TARGET.store(hwnd.0 as isize, Ordering::Relaxed);
     MSG.store(msg, Ordering::Relaxed);
+    KEY_MSG.store(key_msg, Ordering::Relaxed);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || unsafe {
         let mut m = MSG::default();
@@ -37,6 +40,8 @@ pub fn start(hwnd: HWND, msg: u32) {
         let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
         let _ = tx.send(GetCurrentThreadId());
         let mut hook: Option<HHOOK> = None;
+        // The keyboard hook only looks at Caps Lock; every other key passes straight through.
+        let _kb = (key_msg != 0).then(|| SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0).ok());
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             match m.message {
                 CMD_INSTALL if hook.is_none() => {
@@ -99,6 +104,20 @@ unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
                 }
             } else if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) && IN_ZONE.load(Ordering::Relaxed) {
                 post(EDGE_CLICK);
+            }
+        }
+        CallNextHookEx(None, code, wp, lp)
+    }
+}
+
+unsafe extern "system" fn key_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        if code >= 0 && (wp.0 as u32 == WM_KEYUP || wp.0 as u32 == WM_SYSKEYUP) {
+            let info = &*(lp.0 as *const KBDLLHOOKSTRUCT);
+            if info.vkCode == 0x14 {
+                // VK_CAPITAL
+                let target = HWND(TARGET.load(Ordering::Relaxed) as _);
+                let _ = PostMessageW(Some(target), KEY_MSG.load(Ordering::Relaxed), WPARAM(0), LPARAM(0));
             }
         }
         CallNextHookEx(None, code, wp, lp)
