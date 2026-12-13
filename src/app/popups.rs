@@ -18,7 +18,14 @@ impl App {
             return;
         }
         self.expanded = false;
-        let ms = if matches!(t, Transient::Agent(_)) { self.s.agent_alert_duration_ms } else { self.s.hud_duration_ms };
+        // Things you need to act on stay longer than a volume change.
+        let ms = match &t {
+            Transient::Agent(_) => self.s.agent_alert_duration_ms,
+            Transient::TimerDone(_) => 10_000,
+            Transient::Snip => 8_000,
+            Transient::Download { path: Some(_), .. } => 5_000,
+            _ => self.s.hud_duration_ms,
+        };
         self.transient = Some(t);
         self.set_timer(T_TRANSIENT, ms);
         self.update_targets();
