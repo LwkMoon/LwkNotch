@@ -26,6 +26,7 @@ use crate::media::{self, Media, MediaInfo};
 use crate::settings::{self, Settings, Style};
 mod edit;
 mod header;
+mod launch;
 mod snip_ui;
 use edit::{Edit, Field};
 use snip_ui::{Shot, SnipSession};
@@ -35,7 +36,7 @@ use crate::power::Power;
 use crate::clipboard::{ClipData, Clipboard};
 use crate::github::{self, Contributions};
 use crate::usage::{self, Usage, UsageReader};
-use crate::{audio, autostart, bluetooth, downloads, glass, mousehook, osd, power, privacy, shape, tray, wifi};
+use crate::{audio, autostart, bluetooth, downloads, mousehook, osd, power, privacy, shape, tray, wifi};
 
 // ---------------------------------------------------------------------------
 // Messages, timers, events
@@ -76,7 +77,7 @@ enum Ev {
     MouseMove(i32, i32),
     MouseLeave,
     Click(i32, i32),
-    RightClick,
+    RightClick(i32, i32),
     Cover,
     Edge(usize),
     Media,
@@ -142,7 +143,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
             WM_LBUTTONUP => push(Ev::Click(lo(lp), hi(lp))),
-            WM_RBUTTONUP => push(Ev::RightClick),
+            WM_RBUTTONUP => push(Ev::RightClick(lo(lp), hi(lp))),
             WM_TIMER => push(Ev::Timer(wp.0)),
             WM_APP_COVER => push(Ev::Cover),
             WM_APP_EDGE => push(Ev::Edge(wp.0)),
@@ -259,6 +260,8 @@ enum Btn {
     Agent,
     Tab(Tab),
     Snip,
+    Launch(usize),
+    LaunchAdd,
     SnipSave,
     SnipCopy,
     SnipShow,
@@ -362,7 +365,6 @@ pub struct App {
     hovered_btn: Option<Btn>,
     pressed_btn: Option<Btn>,
     buttons: Vec<(Rect, Btn)>,
-    last_region: Vec<POINT>,
     last_tick: Option<Instant>,
     dirty: bool,
     start: Instant,
@@ -403,6 +405,7 @@ pub struct App {
     snip: Option<Box<SnipSession>>,
     shot: Option<Shot>,
     downloads: Vec<downloads::Active>,
+    launch_icons: std::collections::HashMap<String, Option<std::sync::Arc<crate::gfx::Image>>>,
 }
 
 impl App {
@@ -419,7 +422,7 @@ impl App {
             };
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
                 class,
                 w!("LWK Notch"),
                 WS_POPUP,
@@ -482,7 +485,6 @@ impl App {
                 hovered_btn: None,
                 pressed_btn: None,
                 buttons: Vec::new(),
-                last_region: Vec::new(),
                 last_tick: None,
                 dirty: true,
                 start: Instant::now(),
@@ -514,6 +516,7 @@ impl App {
                 snip: None,
                 shot: None,
                 downloads: Vec::new(),
+                launch_icons: std::collections::HashMap::new(),
             };
             if app.s.downloads {
                 downloads::start(hwnd, WM_APP_DOWNLOADS);
@@ -591,7 +594,6 @@ impl App {
         let half = (self.s.peek_zone_width * sc / 2.0) as i32;
         let cx = self.mon.rect.left + mw / 2;
         mousehook::set_zone(cx - half, cx + half, self.mon.rect.top);
-        self.last_region.clear();
         self.dirty = true;
     }
 
@@ -609,8 +611,6 @@ impl App {
     }
 
     fn apply_style(&mut self) {
-        glass::set_blur(self.hwnd, false);
-        glass::enable_alpha(self.hwnd);
         self.dirty = true;
     }
 
@@ -948,7 +948,14 @@ impl App {
                 }
             }
             Ev::Click(x, y) => self.on_click(x, y),
-            Ev::RightClick => self.show_menu(),
+            Ev::RightClick(x, y) => {
+                let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
+                match self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1) {
+                    Some(Btn::Launch(i)) if self.expanded => self.remove_launcher(i),
+                    Some(Btn::ClipItem(i)) if self.expanded => self.clip.remove(i),
+                    _ => self.show_menu(),
+                }
+            }
             Ev::Media => {
                 let had = self.info.has_session;
                 self.info = self.media.snapshot();
@@ -1218,6 +1225,15 @@ impl App {
             Btn::Agent => self.open_alert(),
             Btn::Tab(t) => self.select_tab(t),
             Btn::Snip => self.start_snip(),
+            Btn::Launch(i) => {
+                if let Some(p) = self.s.launchers.get(i).cloned() {
+                    crate::shell::open(&p);
+                    self.expanded = false;
+                    self.peek = false;
+                    self.update_targets();
+                }
+            }
+            Btn::LaunchAdd => self.add_launchers(),
             Btn::SnipSave | Btn::SnipCopy | Btn::SnipShow => {}
             Btn::ClipItem(i) => {
                 if self.clip.copy(i, self.owner) {
@@ -1347,24 +1363,14 @@ impl App {
             return;
         }
         self.dirty = false;
-        let sc = self.mon.scale;
         let cx = self.win_w / 2.0;
         let (w, h, top) = (self.w.pos, self.h.pos, self.top.pos);
         let p = progress(h, self.s.collapsed_height, self.s.expanded_height);
         let radius = lerp(self.s.collapsed_height * 0.5, 24.0, p);
         let outline = shape::outline(cx, top, w, h, radius, self.ear());
 
-        // Window region = notch outline (clickable + blurred area).
-        let region: Vec<POINT> = outline.iter().map(|&(x, y)| POINT { x: (x * sc).round() as i32, y: (y * sc).round() as i32 }).collect();
-        if region != self.last_region {
-            unsafe {
-                let rgn = CreatePolygonRgn(&region, WINDING);
-                SetWindowRgn(self.hwnd, Some(rgn), true);
-            }
-
-            self.last_region = region;
-        }
-
+        // The layered window's per-pixel alpha is the shape: transparent
+        // pixels are click-through, so no window region is needed.
         let mut gfx = self.gfx.take().unwrap();
         gfx.frame(|f| self.draw(f, &outline, cx, top, w, h, p));
         self.gfx = Some(gfx);
@@ -1499,7 +1505,13 @@ impl App {
     fn draw_expanded(&mut self, f: &mut Frame, r: Rect, a: f32) {
         self.draw_header(f, r, a);
         match self.tab {
-            Tab::Home => self.draw_home(f, r, a),
+            Tab::Home => {
+                self.draw_home(f, r, a);
+                if self.s.quick_launch {
+                    let row = Rect::new(r.x, r.y + self.s.expanded_height - 2.0, r.w, LAUNCH_ROW);
+                    self.draw_launch_row(f, row, a);
+                }
+            }
             Tab::Ai => self.draw_ai(f, r, a),
             Tab::Clipboard => self.draw_clipboard(f, r, a),
             Tab::Github => self.draw_github(f, r, a),
@@ -1973,7 +1985,7 @@ fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
 /// The header needs this much room for all tabs and status icons.
 const MIN_EXPANDED_W: f32 = 460.0;
 /// Height of the quick-launch row under Home.
-const LAUNCH_ROW: f32 = 0.0;
+const LAUNCH_ROW: f32 = 62.0;
 const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

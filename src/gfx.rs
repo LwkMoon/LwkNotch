@@ -1,5 +1,10 @@
 //! Thin drawing layer over Direct2D + DirectWrite.
 //! Everything is measured in DIPs; the render target's DPI does the scaling.
+//!
+//! Frames are drawn on the CPU into a 32-bit bitmap and handed to Windows
+//! with UpdateLayeredWindow. This keeps working even when the GPU or its
+//! driver is having a bad moment, gives true per-pixel alpha (smooth,
+//! anti-aliased edges) and makes fully transparent pixels click-through.
 #![allow(dead_code)] // small drawing toolkit; some helpers are for later phases
 
 use std::cell::RefCell;
@@ -103,8 +108,11 @@ pub struct Image {
 pub struct Gfx {
     factory: ID2D1Factory,
     dwrite: IDWriteFactory,
-    target: Option<ID2D1HwndRenderTarget>,
+    target: Option<ID2D1DCRenderTarget>,
     hwnd: HWND,
+    /// Memory DC + DIB the frame is drawn into.
+    surface: Option<Surface>,
+    size: (u32, u32),
     brush: Option<ID2D1SolidColorBrush>,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
     text_font: HSTRING,
@@ -127,6 +135,8 @@ impl Gfx {
                 dwrite,
                 target: None,
                 hwnd,
+                surface: None,
+                size: (1, 1),
                 brush: None,
                 formats: RefCell::new(HashMap::new()),
                 text_font,
@@ -145,12 +155,20 @@ impl Gfx {
         }
     }
 
+    /// Size of the window in pixels.
     pub fn resize(&mut self, w: u32, h: u32) {
-        if let Some(t) = &self.target {
-            unsafe {
-                let _ = t.Resize(&D2D_SIZE_U { width: w, height: h });
-            }
+        let size = (w.max(1), h.max(1));
+        if size != self.size {
+            self.size = size;
+            self.surface = None;
         }
+    }
+
+    fn ensure_surface(&mut self) -> Option<()> {
+        if self.surface.is_none() {
+            self.surface = Surface::new(self.size.0, self.size.1);
+        }
+        self.surface.as_ref().map(|_| ())
     }
 
     fn ensure_target(&mut self) -> Result<()> {
@@ -158,28 +176,18 @@ impl Gfx {
             return Ok(());
         }
         unsafe {
-            let mut rc = RECT::default();
-            let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(self.hwnd, &mut rc);
             let props = D2D1_RENDER_TARGET_PROPERTIES {
-                r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
                 pixelFormat: D2D1_PIXEL_FORMAT {
                     format: DXGI_FORMAT_B8G8R8A8_UNORM,
                     alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
                 },
                 dpiX: self.dpi,
                 dpiY: self.dpi,
-                usage: D2D1_RENDER_TARGET_USAGE_NONE,
+                usage: D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE,
                 minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
             };
-            let hprops = D2D1_HWND_RENDER_TARGET_PROPERTIES {
-                hwnd: self.hwnd,
-                pixelSize: D2D_SIZE_U {
-                    width: (rc.right - rc.left).max(1) as u32,
-                    height: (rc.bottom - rc.top).max(1) as u32,
-                },
-                presentOptions: D2D1_PRESENT_OPTIONS_IMMEDIATELY,
-            };
-            let target = self.factory.CreateHwndRenderTarget(&props, &hprops)?;
+            let target = self.factory.CreateDCRenderTarget(&props)?;
             // Text sits on a transparent surface, so ClearType can't be used.
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = target.CreateSolidColorBrush(&Color::white(1.0).d2d(), None)?;
@@ -190,13 +198,19 @@ impl Gfx {
         Ok(())
     }
 
-    /// Run a frame. Recreates the device if the GPU was reset.
+    /// Draw a frame and put it on screen.
     pub fn frame(&mut self, draw: impl FnOnce(&mut Frame)) {
-        if self.ensure_target().is_err() {
+        if self.ensure_target().is_err() || self.ensure_surface().is_none() {
             return;
         }
         let target = self.target.clone().unwrap();
+        let (w, h) = self.size;
+        let dc = self.surface.as_ref().unwrap().dc;
         unsafe {
+            let rc = RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+            if target.BindDC(dc, &rc).is_err() {
+                return;
+            }
             target.BeginDraw();
             target.Clear(Some(&Color::black(0.0).d2d()));
             {
@@ -204,12 +218,18 @@ impl Gfx {
                 draw(&mut f);
             }
             if let Err(e) = target.EndDraw(None, None) {
-                if e.code() == D2DERR_RECREATE_TARGET {
-                    self.target = None;
-                    self.brush = None;
-                    self.image_cache.clear();
-                }
+                log!("EndDraw failed: {e:?}");
+                self.target = None;
+                self.brush = None;
+                self.image_cache.clear();
+                return;
             }
+            use windows::Win32::Graphics::Gdi::*;
+            use windows::Win32::UI::WindowsAndMessaging::*;
+            let size = SIZE { cx: w as i32, cy: h as i32 };
+            let src = POINT::default();
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let _ = UpdateLayeredWindow(self.hwnd, None, None, Some(&size), Some(dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
         }
     }
 
@@ -261,6 +281,52 @@ impl Gfx {
     }
 }
 
+/// A memory DC with a 32-bit top-down DIB selected into it.
+struct Surface {
+    dc: windows::Win32::Graphics::Gdi::HDC,
+    bitmap: windows::Win32::Graphics::Gdi::HBITMAP,
+    old: windows::Win32::Graphics::Gdi::HGDIOBJ,
+}
+
+impl Surface {
+    fn new(w: u32, h: u32) -> Option<Self> {
+        use windows::Win32::Graphics::Gdi::*;
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let bi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w as i32,
+                    biHeight: -(h as i32),
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits = std::ptr::null_mut();
+            let Ok(bitmap) = CreateDIBSection(Some(dc), &bi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+                let _ = DeleteDC(dc);
+                return None;
+            };
+            let old = SelectObject(dc, bitmap.into());
+            Some(Self { dc, bitmap, old })
+        }
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        use windows::Win32::Graphics::Gdi::*;
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.bitmap.into());
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
 fn pick_font(dwrite: &IDWriteFactory, names: &[&str]) -> HSTRING {
     unsafe {
         let mut coll: Option<IDWriteFontCollection> = None;
@@ -283,7 +349,7 @@ fn pick_font(dwrite: &IDWriteFactory, names: &[&str]) -> HSTRING {
 /// Drawing API available during a frame.
 pub struct Frame<'a> {
     g: &'a mut Gfx,
-    t: ID2D1HwndRenderTarget,
+    t: ID2D1DCRenderTarget,
 }
 
 impl Frame<'_> {

@@ -95,7 +95,7 @@ impl App {
                 RegisterClassW(&wc);
             }
             let Ok(hwnd) = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
                 class,
                 w!("LWK Notch Snip"),
                 WS_POPUP,
@@ -115,6 +115,7 @@ impl App {
                 return;
             };
             gfx.set_dpi(96.0);
+            gfx.resize(cap.w, cap.h);
             let shot = Image { width: cap.w, height: cap.h, pixels: cap.px };
             self.snip = Some(Box::new(SnipSession { hwnd, gfx, shot, drag: None, mouse: (i32::MIN, i32::MIN) }));
             let _ = ShowWindow(hwnd, SW_SHOW);
