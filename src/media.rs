@@ -1,0 +1,294 @@
+//! Now-playing info and controls via Windows' global media sessions
+//! (Spotify, browsers, VLC, Groove... anything that shows in the Windows media flyout).
+//!
+//! All WinRT work happens on one background thread. It is woken only by media
+//! events or commands from the UI, and reports back by posting a window message.
+
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+
+use windows::Foundation::TypedEventHandler;
+use windows::Media::Control::*;
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+use windows::Win32::System::WinRT::*;
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::core::*;
+
+use crate::gfx::{Color, Image};
+
+#[derive(Clone, Default)]
+pub struct MediaInfo {
+    pub has_session: bool,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    /// Position in seconds at `updated_ft`.
+    pub position: f64,
+    pub duration: f64,
+    /// FILETIME (100 ns ticks) when `position` was measured.
+    pub updated_ft: i64,
+    pub art: Option<Arc<Image>>,
+    /// Changes whenever the artwork changes (cache key for the GPU copy).
+    pub art_id: u64,
+    /// Dominant color of the artwork, for the visualizer and progress bar.
+    pub accent: Option<Color>,
+    pub can_prev: bool,
+    pub can_next: bool,
+}
+
+impl MediaInfo {
+    /// Current position, extrapolated while playing.
+    pub fn position_now(&self) -> f64 {
+        if !self.playing || self.duration <= 0.0 {
+            return self.position.min(self.duration.max(self.position));
+        }
+        let elapsed = (now_ft() - self.updated_ft) as f64 / 1e7;
+        (self.position + elapsed.max(0.0)).min(self.duration)
+    }
+}
+
+pub fn now_ft() -> i64 {
+    let ft = unsafe { GetSystemTimeAsFileTime() };
+    ((ft.dwHighDateTime as i64) << 32) | ft.dwLowDateTime as i64
+}
+
+pub enum Cmd {
+    Session,
+    Props,
+    Playback,
+    Toggle,
+    Next,
+    Prev,
+}
+
+pub struct Media {
+    tx: Sender<Cmd>,
+    pub info: Arc<Mutex<MediaInfo>>,
+}
+
+impl Media {
+    pub fn start(hwnd: HWND, msg: u32) -> Self {
+        let (tx, rx) = channel();
+        let info = Arc::new(Mutex::new(MediaInfo::default()));
+        let worker = Worker { hwnd: hwnd.0 as isize, msg, info: info.clone(), tx: tx.clone() };
+        std::thread::spawn(move || worker.run(rx));
+        Self { tx, info }
+    }
+
+    pub fn send(&self, c: Cmd) {
+        let _ = self.tx.send(c);
+    }
+
+    pub fn snapshot(&self) -> MediaInfo {
+        self.info.lock().unwrap().clone()
+    }
+}
+
+struct Worker {
+    hwnd: isize,
+    msg: u32,
+    info: Arc<Mutex<MediaInfo>>,
+    tx: Sender<Cmd>,
+}
+
+struct Bound {
+    session: GlobalSystemMediaTransportControlsSession,
+    tokens: [i64; 3],
+}
+
+impl Worker {
+    fn run(self, rx: Receiver<Cmd>) {
+        unsafe {
+            let _ = RoInitialize(RO_INIT_MULTITHREADED);
+        }
+        let Ok(mgr) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()) else {
+            return; // Media controls unavailable (very old Windows build).
+        };
+        let wic: Option<IWICImagingFactory> = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok() };
+
+        let _ = mgr.CurrentSessionChanged(&handler(self.tx.clone(), || Cmd::Session));
+        let _ = mgr.SessionsChanged(&handler(self.tx.clone(), || Cmd::Session));
+
+        let mut bound: Option<Bound> = None;
+        let _ = self.tx.send(Cmd::Session);
+        let mut art_counter = 0u64;
+
+        while let Ok(cmd) = rx.recv() {
+            // Collapse bursts of events into one update.
+            let mut cmds = vec![cmd];
+            while let Ok(c) = rx.try_recv() {
+                cmds.push(c);
+            }
+            let mut want_props = false;
+            let mut want_playback = false;
+            for c in cmds {
+                match c {
+                    Cmd::Session => {
+                        let current = mgr.GetCurrentSession().ok();
+                        let same = match (&bound, &current) {
+                            (Some(b), Some(c)) => b.session == *c,
+                            (None, None) => true,
+                            _ => false,
+                        };
+                        if !same {
+                            if let Some(b) = bound.take() {
+                                let _ = b.session.RemoveMediaPropertiesChanged(b.tokens[0]);
+                                let _ = b.session.RemovePlaybackInfoChanged(b.tokens[1]);
+                                let _ = b.session.RemoveTimelinePropertiesChanged(b.tokens[2]);
+                            }
+                            if let Some(s) = current {
+                                bound = Some(self.bind(s));
+                            }
+                        }
+                        want_props = true;
+                        want_playback = true;
+                    }
+                    Cmd::Props => want_props = true,
+                    Cmd::Playback => want_playback = true,
+                    Cmd::Toggle | Cmd::Next | Cmd::Prev => {
+                        if let Some(b) = &bound {
+                            let op = match c {
+                                Cmd::Toggle => b.session.TryTogglePlayPauseAsync(),
+                                Cmd::Next => b.session.TrySkipNextAsync(),
+                                _ => b.session.TrySkipPreviousAsync(),
+                            };
+                            if let Ok(op) = op {
+                                let _ = op.join();
+                            }
+                        }
+                    }
+                }
+            }
+
+            let Some(b) = &bound else {
+                *self.info.lock().unwrap() = MediaInfo::default();
+                self.notify();
+                continue;
+            };
+            let s = &b.session;
+            let mut info = self.info.lock().unwrap().clone();
+            info.has_session = true;
+
+            if want_props {
+                if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
+                    let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
+                    let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
+                    let changed = title != info.title || artist != info.artist || info.art.is_none();
+                    info.title = title;
+                    info.artist = artist;
+                    if changed || want_props {
+                        let art = wic.as_ref().and_then(|w| p.Thumbnail().ok().and_then(|t| decode_art(w, &t).ok()));
+                        art_counter += 1;
+                        info.art_id = art_counter;
+                        info.accent = art.as_ref().map(accent_color);
+                        info.art = art.map(Arc::new);
+                    }
+                }
+            }
+            if want_playback || want_props {
+                if let Ok(pb) = s.GetPlaybackInfo() {
+                    info.playing = pb.PlaybackStatus().map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing).unwrap_or(false);
+                    if let Ok(c) = pb.Controls() {
+                        info.can_next = c.IsNextEnabled().unwrap_or(true);
+                        info.can_prev = c.IsPreviousEnabled().unwrap_or(true);
+                    }
+                }
+                if let Ok(tl) = s.GetTimelineProperties() {
+                    let start = tl.StartTime().map(|t| t.Duration).unwrap_or(0);
+                    let end = tl.EndTime().map(|t| t.Duration).unwrap_or(0);
+                    let pos = tl.Position().map(|t| t.Duration).unwrap_or(0);
+                    info.duration = (end - start).max(0) as f64 / 1e7;
+                    info.position = (pos - start).max(0) as f64 / 1e7;
+                    info.updated_ft = tl.LastUpdatedTime().map(|t| t.UniversalTime).unwrap_or_else(|_| now_ft());
+                    // Some apps never refresh LastUpdatedTime while paused.
+                    if !info.playing || info.updated_ft > now_ft() {
+                        info.updated_ft = now_ft();
+                    }
+                }
+            }
+            *self.info.lock().unwrap() = info;
+            self.notify();
+        }
+    }
+
+    fn bind(&self, session: GlobalSystemMediaTransportControlsSession) -> Bound {
+        let t0 = session.MediaPropertiesChanged(&handler(self.tx.clone(), || Cmd::Props)).unwrap_or(0);
+        let t1 = session.PlaybackInfoChanged(&handler(self.tx.clone(), || Cmd::Playback)).unwrap_or(0);
+        let t2 = session.TimelinePropertiesChanged(&handler(self.tx.clone(), || Cmd::Playback)).unwrap_or(0);
+        Bound { session, tokens: [t0, t1, t2] }
+    }
+
+    fn notify(&self) {
+        unsafe {
+            let _ = PostMessageW(Some(HWND(self.hwnd as _)), self.msg, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// An event handler that just forwards a command to the worker.
+fn handler<S: RuntimeType + 'static, A: RuntimeType + 'static>(tx: Sender<Cmd>, cmd: fn() -> Cmd) -> TypedEventHandler<S, A> {
+    TypedEventHandler::new(move |_, _| {
+        let _ = tx.send(cmd());
+        Ok(())
+    })
+}
+
+const ART_SIZE: u32 = 160;
+
+/// Decode the thumbnail, center-crop it to a square and scale it down.
+fn decode_art(wic: &IWICImagingFactory, thumb: &windows::Storage::Streams::IRandomAccessStreamReference) -> Result<Image> {
+    unsafe {
+        let stream = thumb.OpenReadAsync()?.join()?;
+        let istream: IStream = CreateStreamOverRandomAccessStream(&stream)?;
+        let decoder = wic.CreateDecoderFromStream(&istream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+        let frame = decoder.GetFrame(0)?;
+        let (mut w, mut h) = (0u32, 0u32);
+        frame.GetSize(&mut w, &mut h)?;
+        if w == 0 || h == 0 {
+            return Err(Error::from(E_FAIL));
+        }
+        let side = w.min(h);
+        let clipper = wic.CreateBitmapClipper()?;
+        let rc = WICRect { X: ((w - side) / 2) as i32, Y: ((h - side) / 2) as i32, Width: side as i32, Height: side as i32 };
+        clipper.Initialize(&frame, &rc)?;
+        let scaler = wic.CreateBitmapScaler()?;
+        scaler.Initialize(&clipper, ART_SIZE, ART_SIZE, WICBitmapInterpolationModeFant)?;
+        let conv = wic.CreateFormatConverter()?;
+        conv.Initialize(&scaler, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+        let mut pixels = vec![0u8; (ART_SIZE * ART_SIZE * 4) as usize];
+        conv.CopyPixels(std::ptr::null(), ART_SIZE * 4, &mut pixels)?;
+        Ok(Image { width: ART_SIZE, height: ART_SIZE, pixels })
+    }
+}
+
+/// A vivid version of the artwork's average color.
+fn accent_color(img: &Image) -> Color {
+    let (mut r, mut g, mut b, mut n) = (0f32, 0f32, 0f32, 0f32);
+    for px in img.pixels.chunks_exact(4).step_by(7) {
+        let (pb, pg, pr) = (px[0] as f32, px[1] as f32, px[2] as f32);
+        let max = pr.max(pg).max(pb);
+        let min = pr.min(pg).min(pb);
+        // Weight saturated, mid-bright pixels more: they define the "color" of a cover.
+        let weight = 0.1 + (max - min) / 255.0;
+        if max < 25.0 {
+            continue;
+        }
+        r += pr * weight;
+        g += pg * weight;
+        b += pb * weight;
+        n += weight;
+    }
+    if n == 0.0 {
+        return Color::white(0.9);
+    }
+    let (r, g, b) = (r / n / 255.0, g / n / 255.0, b / n / 255.0);
+    // Push saturation and brightness up so it reads well on dark glass.
+    let max = r.max(g).max(b).max(0.001);
+    let l = 0.92 / max;
+    let mean = (r + g + b) / 3.0;
+    let sat = |c: f32| ((mean + (c - mean) * 1.6) * l).clamp(0.25, 1.0);
+    Color::rgba(sat(r), sat(g), sat(b), 1.0)
+}
