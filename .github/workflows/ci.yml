@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "packaging/**", "assets/*.png"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "packaging/**", "assets/*.png"]
 
 concurrency:
   group: ci-${{ github.ref }}
