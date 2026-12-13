@@ -175,12 +175,12 @@ impl App {
         }
         // Pomodoros done this session.
         for i in 0..self.pomodoros.min(8) {
-            f.fill_circle(left.right() - 4.0 - i as f32 * 9.0, left.y + 11.0, 3.0, CLAUDE.with_alpha(a));
+            f.fill_circle(left.right() - 4.0 - i as f32 * 9.0, left.y + 11.0, 3.0, self.accent().with_alpha(a));
         }
 
         // Big countdown with -/+ around it while stopped.
         let time_r = Rect::new(left.x, left.y + 30.0, left.w, 46.0);
-        let accent = if t.mode == Mode::Focus { CLAUDE } else { GREEN };
+        let accent = if t.mode == Mode::Focus { self.accent() } else { GREEN };
         f.text(&t.label(), time_r, 38.0, Weight::Semibold, Align::Center, Color::white(0.96 * a));
         if !t.running() {
             let minus = Rect::new(time_r.x, time_r.cy() - 12.0, 24.0, 24.0);

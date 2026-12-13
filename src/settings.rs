@@ -105,6 +105,10 @@ pub struct Settings {
     pub focus_minutes: u32,
     /// Break length in minutes (Pomodoro).
     pub break_minutes: u32,
+    /// Highlight color, e.g. "#D97757" (Claude orange) or "#0A84FF".
+    pub accent_color: String,
+    /// Global shortcut to open/close the notch ("" = none).
+    pub toggle_hotkey: String,
 }
 
 impl Default for Settings {
@@ -151,6 +155,8 @@ impl Default for Settings {
             calendar_urls: vec![],
             focus_minutes: 25,
             break_minutes: 5,
+            accent_color: "#D97757".into(),
+            toggle_hotkey: "Alt+Shift+N".into(),
         }
     }
 }

@@ -113,7 +113,7 @@ impl App {
         if n == 0 || self.drop_hover {
             // Drop zone.
             let zone = Rect::new(list.x + 4.0, list.y + 4.0, list.w - 8.0, list.h - 8.0);
-            let c = if self.drop_hover { CLAUDE } else { Color::white(0.25) };
+            let c = if self.drop_hover { self.accent() } else { Color::white(0.25) };
             f.fill_round(zone, 14.0, c.with_alpha(if self.drop_hover { 0.12 } else { 0.04 } * a));
             f.stroke_round(zone, 14.0, c.with_alpha(0.8 * a), 1.2);
             f.icon(GLYPH_DROP, Rect::new(zone.x, zone.cy() - 30.0, zone.w, 30.0), 20.0, c.with_alpha(a));

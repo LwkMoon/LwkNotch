@@ -100,7 +100,7 @@ impl App {
             let cell = Rect::new(grid.x + (i % 7) as f32 * cw, gy + (i / 7) as f32 * ch, cw, ch);
             let in_month = dm == m;
             if day == today {
-                f.fill_circle(cell.cx(), cell.cy(), 9.5, CLAUDE.with_alpha(a));
+                f.fill_circle(cell.cx(), cell.cy(), 9.5, self.accent().with_alpha(a));
             } else if day == selected {
                 f.fill_circle(cell.cx(), cell.cy(), 9.5, Color::white(0.16 * a));
             } else if self.hovered_btn == Some(Btn::CalDay(day)) {
@@ -109,7 +109,7 @@ impl App {
             let alpha = if day == today { 1.0 } else if in_month { 0.85 } else { 0.25 };
             f.text(&dd.to_string(), cell, 10.5, if day == today { Weight::Bold } else { Weight::Regular }, Align::Center, Color::white(alpha * a));
             if in_month && day != today && !self.events_on(day).is_empty() {
-                f.fill_circle(cell.cx(), cell.bottom() - 2.0, 1.4, CLAUDE.with_alpha(0.9 * a));
+                f.fill_circle(cell.cx(), cell.bottom() - 2.0, 1.4, self.accent().with_alpha(0.9 * a));
             }
             self.buttons.push((cell, Btn::CalDay(day)));
         }
@@ -145,7 +145,7 @@ impl App {
         for e in events.iter().take(5) {
             let past = e.end < now && !e.all_day;
             let when = if e.all_day { "All day".to_string() } else { format!("{} – {}", fmt_clock(e.start), fmt_clock(e.end)) };
-            f.fill_round(Rect::new(list.x, y + 3.0, 3.0, 26.0), 1.5, CLAUDE.with_alpha(if past { 0.35 } else { 1.0 } * a));
+            f.fill_round(Rect::new(list.x, y + 3.0, 3.0, 26.0), 1.5, self.accent().with_alpha(if past { 0.35 } else { 1.0 } * a));
             f.text(&e.title, Rect::new(list.x + 10.0, y, list.w - 10.0, 17.0), 12.0, Weight::Semibold, Align::Left, Color::white(if past { 0.45 } else { 0.92 } * a));
             let sub = if e.location.is_empty() { when } else { format!("{when}  ·  {}", e.location) };
             f.text(&sub, Rect::new(list.x + 10.0, y + 16.0, list.w - 10.0, 15.0), 10.5, Weight::Regular, Align::Left, Color::white(0.45 * a));

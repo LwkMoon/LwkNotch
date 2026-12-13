@@ -733,12 +733,21 @@ impl App {
     fn register_hotkeys(&mut self) {
         unsafe {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE as i32);
+            if let Some((mods, vk)) = parse_hotkey(&self.s.toggle_hotkey) {
+                let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE as i32, mods | MOD_NOREPEAT, vk);
+            }
             if self.s.snip_enabled {
                 if let Some((mods, vk)) = parse_hotkey(&self.s.snip_hotkey) {
                     let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32, mods | MOD_NOREPEAT, vk);
                 }
             }
         }
+    }
+
+    /// The user's accent color (settings: "accent_color": "#RRGGBB").
+    fn accent(&self) -> Color {
+        parse_hex_color(&self.s.accent_color).unwrap_or(CLAUDE)
     }
 
     fn peek_allowed(&self) -> bool {
@@ -997,6 +1006,28 @@ impl App {
             }
             Ev::Char(c) => self.on_char(c),
             Ev::Hotkey(HOTKEY_SNIP) => self.start_snip(),
+            Ev::Hotkey(HOTKEY_TOGGLE) => {
+                if self.expanded {
+                    self.expanded = false;
+                    self.peek = false;
+                    self.end_edit(true);
+                } else {
+                    self.transient = None;
+                    self.kill_timer(T_TRANSIENT);
+                    if self.covered {
+                        self.peek = true;
+                    }
+                    self.expanded = true;
+                    self.on_tab_shown();
+                    // Opened from the keyboard: close again unless the cursor comes in.
+                    if self.peek {
+                        self.set_timer(T_HIDE, 5000);
+                    } else {
+                        self.set_timer(T_COLLAPSE, 5000);
+                    }
+                }
+                self.update_targets();
+            }
             Ev::Calendar => {
                 self.cal_loading = false;
                 if let Some(c) = crate::calendar::take_result() {
@@ -1860,12 +1891,12 @@ impl App {
                     if self.hovered_btn == Some(btn) {
                         f.fill_circle(b.cx(), b.cy(), 11.0, Color::white(0.12 * a));
                     }
-                    let c = if btn == Btn::ClipPin(i) && pinned { CLAUDE.with_alpha(a) } else { Color::white(0.8 * a) };
+                    let c = if btn == Btn::ClipPin(i) && pinned { self.accent().with_alpha(a) } else { Color::white(0.8 * a) };
                     f.icon(g, b, 11.0, c);
                     self.buttons.push((b, btn));
                 }
             } else if pinned {
-                f.icon(GLYPH_PIN, Rect::new(row.right() - 30.0, row.y, 24.0, row.h), 10.5, CLAUDE.with_alpha(a));
+                f.icon(GLYPH_PIN, Rect::new(row.right() - 30.0, row.y, 24.0, row.h), 10.5, self.accent().with_alpha(a));
             } else {
                 f.text(&fmt_ago(now - time_ms), Rect::new(row.right() - 50.0, row.y, 42.0, row.h), 10.5, Weight::Regular, Align::Right, dim);
             }
@@ -2143,6 +2174,18 @@ fn draw_sparkle(f: &mut Frame, cx: f32, cy: f32, r: f32, c: Color) {
 
 const CLIP_TAB_HEIGHT: f32 = 262.0;
 const HOTKEY_SNIP: usize = 1;
+const HOTKEY_TOGGLE: usize = 2;
+
+/// "#D97757" → Color.
+fn parse_hex_color(s: &str) -> Option<Color> {
+    let h = s.trim().trim_start_matches('#');
+    if h.len() != 6 {
+        return None;
+    }
+    let v = u32::from_str_radix(h, 16).ok()?;
+    let c = |shift: u32| ((v >> shift) & 0xFF) as f32 / 255.0;
+    Some(Color::rgba(c(16), c(8), c(0), 1.0))
+}
 
 /// "Alt+Shift+S" → (modifiers, virtual key).
 fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
