@@ -35,8 +35,18 @@ edge.
 - **Glass or solid:** blurred dark glass by default, solid black for weak GPUs.
 - **Light:** a single native exe, event-driven, ~0% CPU when idle.
 
-See [PLAN.md](PLAN.md) for the roadmap (AI usage, clipboard history, GitHub
-contributions, file shelf, timers and more).
+- **Tabs in the expanded notch:**
+  - **Home:** music, or a big clock and date when nothing plays.
+  - **Claude:** Claude Code usage from its local logs: today, the current
+    5-hour window (with time until it resets), the last 30 days, a 7-day chart,
+    and an estimate of the API value. Nothing is uploaded.
+  - **Clipboard:** the last 25 things you copied, text and images. Click to
+    copy again, pin to keep across restarts. Private copies from password
+    managers are never recorded.
+  - **GitHub:** your contribution graph, yearly total and streaks. Click the
+    name field and type any username; no login needed.
+
+See [PLAN.md](PLAN.md) for the roadmap (file shelf, timers, quick note and more).
 
 ## Claude Code alerts
 
@@ -96,6 +106,7 @@ reloaded automatically when you save it.
 | `agent_alerts` | `true` | Claude Code alerts |
 | `agent_alert_on_finish` | `true` | Also alert when Claude finishes a turn |
 | `agent_alert_duration_ms` | `7000` | How long an alert stays |
+| `github_username` | `""` | Username for the GitHub tab (set it from the notch) |
 
 ## Debugging
 

@@ -84,7 +84,7 @@ How:
     Claude Code hooks (`Notification`, `Stop`). The notch drops down: *"Claude Code
     needs you in <project>"*; click to focus the terminal. One-click hook setup.
 
-### Phase 3: Your tools
+### Phase 3: Your tools ✅
 12. **AI usage tab (Claude Code):** tokens, estimated cost, sessions per
     day/week/month from local logs (`~/.claude/projects/**.jsonl`). Plan-limit %
     shown only as a clearly labelled *estimate*. Other tools (Codex, etc.) are optional plug-ins later.
