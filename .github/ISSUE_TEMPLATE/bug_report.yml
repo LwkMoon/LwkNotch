@@ -1,0 +1,29 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 10 22H2 / Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: LWK Notch version
+      description: Shown at the bottom of the notch's settings (⚙).
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (optional)
+      description: Start LWK Notch with the environment variable LWKNOTCH_LOG=1, reproduce the problem, then paste the relevant part of %TEMP%\lwknotch.log.
+      render: text

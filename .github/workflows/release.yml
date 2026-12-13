@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/lwknotch.exe dist/
+          Copy-Item README.md, LICENSE dist/
+          Compress-Archive -Path dist/* -DestinationPath "lwknotch-${{ github.ref_name }}-windows-x64.zip"
+          (Get-FileHash target/release/lwknotch.exe -Algorithm SHA256).Hash | Out-File -Encoding ascii lwknotch.exe.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/release/lwknotch.exe
+            lwknotch.exe.sha256
+            lwknotch-${{ github.ref_name }}-windows-x64.zip
+          generate_release_notes: true
