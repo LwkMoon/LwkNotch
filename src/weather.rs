@@ -106,10 +106,10 @@ pub fn fetch(city: String, fahrenheit: bool, hwnd: HWND, msg: u32) {
                 fetched_ms: crate::usage::now_ms(),
             })
         })();
-        if let Ok(w) = &r {
-            if let Ok(json) = serde_json::to_string(w) {
-                let _ = std::fs::write(cache_path(), json);
-            }
+        if let Ok(w) = &r
+            && let Ok(json) = serde_json::to_string(w)
+        {
+            let _ = std::fs::write(cache_path(), json);
         }
         *RESULT.lock().unwrap() = Some(r);
         unsafe {
