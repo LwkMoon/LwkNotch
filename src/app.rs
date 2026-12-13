@@ -793,6 +793,10 @@ impl App {
         unsafe {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE as i32);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_CLIPBOARD as i32);
+            if let Some((mods, vk)) = parse_hotkey(&self.s.clipboard_hotkey) {
+                let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_CLIPBOARD as i32, mods | MOD_NOREPEAT, vk);
+            }
             if let Some((mods, vk)) = parse_hotkey(&self.s.toggle_hotkey) {
                 let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE as i32, mods | MOD_NOREPEAT, vk);
             }
@@ -1117,6 +1121,19 @@ impl App {
             }
             Ev::Char(c) => self.on_char(c),
             Ev::Hotkey(HOTKEY_SNIP) => self.start_snip(),
+            Ev::Hotkey(HOTKEY_CLIPBOARD) => {
+                if self.expanded && self.tab == Tab::Clipboard {
+                    push(Ev::Hotkey(HOTKEY_TOGGLE));
+                } else {
+                    self.tab = Tab::Clipboard;
+                    self.clip_scroll = 0.0;
+                    if self.expanded {
+                        self.update_targets();
+                    } else {
+                        push(Ev::Hotkey(HOTKEY_TOGGLE));
+                    }
+                }
+            }
             Ev::Hotkey(HOTKEY_TOGGLE) => {
                 if self.expanded {
                     self.expanded = false;

@@ -38,6 +38,7 @@ pub(super) fn draw_sparkle(f: &mut Frame, cx: f32, cy: f32, r: f32, c: Color) {
 pub(super) const CLIP_TAB_HEIGHT: f32 = 262.0;
 pub(super) const HOTKEY_SNIP: usize = 1;
 pub(super) const HOTKEY_TOGGLE: usize = 2;
+pub(super) const HOTKEY_CLIPBOARD: usize = 3;
 
 /// "#D97757" → Color.
 pub(super) fn parse_hex_color(s: &str) -> Option<Color> {

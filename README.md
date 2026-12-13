@@ -90,6 +90,7 @@ Requires Windows 10 (1809 or newer) or Windows 11.
 | Push the cursor against the top edge when a window covers it | Peek |
 | `Alt+Shift+N` | Open / close the notch |
 | `Alt+Shift+S` | Quick Snip |
+| `Alt+Shift+V` | Open the Clipboard tab |
 | Scroll over the small notch | Change the volume |
 | Scroll in the open notch | Scroll lists (clipboard, shelf, settings) |
 | Click the song's progress bar | Seek |
@@ -143,7 +144,7 @@ Highlights:
 | `ignored_apps` | `[]` | Process names that never hide the notch, e.g. `"Rainmeter.exe"` |
 | `hud_duration_ms` | `1600` | How long pop-ups stay |
 | `low_battery_percent` | `20` | When to warn (also at 10%) |
-| `snip_hotkey` / `toggle_hotkey` | `"Alt+Shift+S"` / `"Alt+Shift+N"` | Global shortcuts (`""` to disable) |
+| `snip_hotkey` / `toggle_hotkey` / `clipboard_hotkey` | `"Alt+Shift+S"` / `"Alt+Shift+N"` / `"Alt+Shift+V"` | Global shortcuts (`""` to disable) |
 | `snip_auto_save` | `false` | Save every snip to Pictures\Screenshots |
 | `focus_minutes` / `break_minutes` | `25` / `5` | Pomodoro lengths |
 | `launchers` | `[]` | Quick-launch apps (add them with the + button) |
