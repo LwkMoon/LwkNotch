@@ -31,6 +31,28 @@ impl App {
         cal.events.iter().find(|e| !e.all_day && e.end > now && e.start < now + 2 * DAY_MS).cloned()
     }
 
+    /// Arm one timer for the next event reminder (nothing runs in between).
+    pub(super) fn schedule_reminder(&mut self) {
+        self.kill_timer(T_REMIND);
+        let lead = self.s.event_reminder_minutes as i64 * 60_000;
+        if lead == 0 {
+            return;
+        }
+        let now = usage::now_ms();
+        let next = self.cal.as_ref().and_then(|c| {
+            c.events
+                .iter()
+                .filter(|e| !e.all_day && e.start > now && !self.reminded.contains(&(e.start, e.title.clone())))
+                .map(|e| e.start - lead)
+                .min()
+        });
+        if let Some(at) = next {
+            // SetTimer can't wait longer than ~24 days; re-arm in chunks.
+            let ms = (at - now).clamp(500, 6 * 3_600_000) as u32;
+            self.set_timer(T_REMIND, ms);
+        }
+    }
+
     pub(super) fn refresh_calendar(&mut self, force: bool) {
         if self.s.calendar_urls.is_empty() || self.cal_loading {
             return;

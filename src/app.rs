@@ -86,6 +86,7 @@ const T_TRANSIENT: usize = 8; // pop-up (HUD / alert) lifetime
 const T_CAPS: usize = 9; // read Caps Lock state after the key settles
 const T_FLASH: usize = 10; // "Copied" feedback in the clipboard list
 const T_TIMER: usize = 11; // focus timer, once a second while running
+const T_REMIND: usize = 12; // next calendar reminder
 
 #[derive(Debug)]
 enum Ev {
@@ -270,6 +271,7 @@ enum Transient {
     Download { name: String, path: Option<std::path::PathBuf> },
     TimerDone(Mode),
     Welcome,
+    Reminder(crate::calendar::Event),
     Update { version: String, url: String },
     Agent(Alert),
 }
@@ -282,6 +284,7 @@ impl Transient {
             Transient::Download { .. } => (360.0, 44.0),
             Transient::TimerDone(_) => (340.0, 44.0),
             Transient::Welcome => (420.0, 74.0),
+            Transient::Reminder(_) => (400.0, 74.0),
             Transient::Update { .. } => (340.0, 44.0),
             _ => (300.0, 44.0),
         }
@@ -295,6 +298,7 @@ impl Transient {
                 | Transient::Download { path: Some(_), .. }
                 | Transient::TimerDone(_)
                 | Transient::Update { .. }
+                | Transient::Reminder(_)
         )
     }
 
@@ -501,6 +505,8 @@ pub struct App {
     weather_error: Option<String>,
     /// settings.json as last loaded (to ignore unrelated folder changes).
     settings_text: String,
+    /// Reminders already shown (start, title).
+    reminded: std::collections::HashSet<(i64, String)>,
 }
 
 impl App {
@@ -621,7 +627,9 @@ impl App {
                 weather_loading: false,
                 weather_error: None,
                 settings_text: std::fs::read_to_string(settings::path()).unwrap_or_default(),
+                reminded: std::collections::HashSet::new(),
             };
+            app.schedule_reminder();
             // First run: say hello and explain how to open it.
             let marker = crate::settings::dir().join("welcomed");
             if !marker.exists() {
@@ -1137,7 +1145,25 @@ impl App {
                     self.cal_error = c.error.clone();
                     self.cal = Some(c);
                 }
+                self.schedule_reminder();
                 self.dirty = true;
+            }
+            Ev::Timer(T_REMIND) => {
+                self.kill_timer(T_REMIND);
+                let now = usage::now_ms();
+                let lead = self.s.event_reminder_minutes as i64 * 60_000;
+                // Everything starting within the lead time that we haven't announced yet.
+                let due: Vec<_> = self
+                    .cal
+                    .as_ref()
+                    .map(|c| c.events.iter().filter(|e| !e.all_day && e.start > now && e.start - lead <= now + 1000).cloned().collect())
+                    .unwrap_or_default();
+                for e in due {
+                    if self.reminded.insert((e.start, e.title.clone())) {
+                        self.show_transient(Transient::Reminder(e));
+                    }
+                }
+                self.schedule_reminder();
             }
             Ev::Downloads => {
                 let had = !self.downloads.is_empty();
@@ -1302,6 +1328,17 @@ impl App {
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
         if !self.expanded && matches!(self.transient, Some(Transient::Agent(_))) {
             self.open_alert();
+            return;
+        }
+        if let (false, Some(Transient::Reminder(e))) = (self.expanded, &self.transient) {
+            let day = (e.start + crate::calendar::local_offset_ms()).div_euclid(86_400_000);
+            self.kill_timer(T_TRANSIENT);
+            self.transient = None;
+            self.cal_selected = Some(day);
+            self.cal_month = 0;
+            self.tab = Tab::Calendar;
+            self.expanded = true;
+            self.update_targets();
             return;
         }
         if let (false, Some(Transient::Update { url, .. })) = (self.expanded, &self.transient) {

@@ -117,6 +117,8 @@ pub struct Settings {
     pub weather_fahrenheit: bool,
     /// Look for a newer release on GitHub once a day.
     pub check_updates: bool,
+    /// Pop up this many minutes before calendar events (0 = never).
+    pub event_reminder_minutes: u32,
 }
 
 impl Default for Settings {
@@ -169,6 +171,7 @@ impl Default for Settings {
             weather_city: String::new(),
             weather_fahrenheit: false,
             check_updates: false,
+            event_reminder_minutes: 5,
         }
     }
 }

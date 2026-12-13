@@ -19,7 +19,8 @@ The first release.
 ### Tabs
 - Home: media controls with album art, or a big clock; next calendar event;
   quick-launch app shortcuts.
-- Calendar: month grid and agenda from iCal links (Google, Outlook).
+- Calendar: month grid and agenda from iCal links (Google, Outlook), with a
+  reminder pop-up before each event.
 - Claude: Claude Code usage (today, 5-hour window, 30 days, 7-day chart).
 - Clipboard: history of text and images with pins.
 - Shelf: drag files in and out.

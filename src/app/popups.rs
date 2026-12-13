@@ -22,6 +22,7 @@ impl App {
         let ms = match &t {
             Transient::Agent(_) => self.s.agent_alert_duration_ms,
             Transient::Welcome => 12_000,
+            Transient::Reminder(_) => 15_000,
             Transient::TimerDone(_) => 10_000,
             Transient::Snip => 8_000,
             Transient::Download { path: Some(_), .. } => 5_000,
@@ -211,6 +212,20 @@ impl App {
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::Reminder(e) => {
+                f.icon('\u{E787}', Rect::new(r.x + 20.0, r.y, 28.0, r.h), 18.0, self.accent().with_alpha(a));
+                let tx = r.x + 62.0;
+                let tw = r.right() - 20.0 - tx;
+                let mins = ((e.start - usage::now_ms()) as f64 / 60_000.0).ceil().max(0.0) as i64;
+                let when = if mins <= 0 {
+                    "Starting now".to_string()
+                } else {
+                    format!("In {mins} min  ·  {}", super::calendar_view::fmt_clock(e.start))
+                };
+                f.text(&e.title, Rect::new(tx, r.y + 13.0, tw, 22.0), 14.0, Weight::Semibold, Align::Left, Color::white(0.97 * a));
+                let sub = if e.location.is_empty() { when } else { format!("{when}  ·  {}", e.location) };
+                f.text(&sub, Rect::new(tx, r.y + 36.0, tw, 20.0), 12.0, Weight::Regular, Align::Left, Color::white(0.62 * a));
+            }
             Transient::Welcome => {
                 draw_sparkle(f, r.x + 34.0, r.cy(), 12.0, self.accent().with_alpha(a));
                 let tx = r.x + 62.0;
