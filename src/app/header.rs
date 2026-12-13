@@ -16,6 +16,7 @@ impl Tab {
             Tab::Focus => "Focus",
             Tab::Github => "GitHub",
             Tab::Settings => "Settings",
+            Tab::Sound => "Sound",
         }
     }
 
@@ -28,6 +29,7 @@ impl Tab {
             Tab::Shelf => '\u{E7B8}',
             Tab::Focus => '\u{E916}',
             Tab::Settings => GLYPH_SETTINGS,
+            Tab::Sound => '\u{E767}',
             Tab::Ai => {
                 draw_sparkle(f, r.cx(), r.cy(), 6.0, c);
                 return;
@@ -107,6 +109,14 @@ impl App {
                 f.icon(GLYPH_WIFI[3], b, 12.0, Color::white(0.22 * a));
             }
             right = b.x - 2.0;
+        }
+        {
+            let b = Rect::new(right - 24.0, header.y - 1.0, 24.0, 24.0);
+            if self.tab == Tab::Sound {
+                f.fill_circle(b.cx(), b.cy(), 12.0, Color::white(0.16 * a));
+            }
+            self.button(f, b, Btn::SoundPanel, '\u{E767}', 12.0, a);
+            right = b.x;
         }
         if self.s.snip_enabled {
             let b = Rect::new(right - 24.0, header.y - 1.0, 24.0, 24.0);

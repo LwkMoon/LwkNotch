@@ -34,12 +34,14 @@ mod popups;
 mod settings_view;
 mod shelf;
 mod snip_ui;
+mod sound_view;
 mod tabs;
 mod util;
 use edit::{Edit, Field};
 use focus::{Mode, Timer};
 use settings_view::Opt;
 use snip_ui::{Shot, SnipSession};
+use sound_view::Slider;
 use util::*;
 
 use crate::agent::{self, Alert, AlertKind};
@@ -339,6 +341,9 @@ enum Btn {
     ShelfClear,
     Opt(Opt),
     Choice(settings_view::Choice),
+    SoundPanel,
+    Slider(Slider),
+    Mute(Slider),
     OpenSettingsFile,
     SnipSave,
     SnipCopy,
@@ -363,6 +368,8 @@ enum Tab {
     Github,
     /// The gear: not in the tab bar.
     Settings,
+    /// The speaker button: not in the tab bar.
+    Sound,
 }
 
 const GLYPH_PIN: char = '\u{E718}';
@@ -520,6 +527,12 @@ pub struct App {
     reminded: std::collections::HashSet<(i64, String)>,
     /// Pop-ups paused until this time (UTC ms).
     quiet_until: Option<i64>,
+    mixer: Option<crate::mixer::Mixer>,
+    mixer_read_ms: i64,
+    /// Slider being dragged and its track.
+    slider_drag: Option<(Slider, Rect)>,
+    slider_tracks: Vec<(Slider, Rect)>,
+    sound_scroll: f32,
 }
 
 impl App {
@@ -642,6 +655,11 @@ impl App {
                 settings_text: std::fs::read_to_string(settings::path()).unwrap_or_default(),
                 reminded: std::collections::HashSet::new(),
                 quiet_until: None,
+                mixer: None,
+                mixer_read_ms: 0,
+                slider_drag: None,
+                slider_tracks: Vec::new(),
+                sound_scroll: 0.0,
             };
             app.schedule_reminder();
             // First run: say hello and explain how to open it.
@@ -762,7 +780,7 @@ impl App {
         let th = match self.tab {
             Tab::Home => h + if self.s.quick_launch { LAUNCH_ROW } else { 0.0 },
             Tab::Ai => h.max(206.0),
-            Tab::Clipboard | Tab::Shelf | Tab::Settings => CLIP_TAB_HEIGHT,
+            Tab::Clipboard | Tab::Shelf | Tab::Settings | Tab::Sound => CLIP_TAB_HEIGHT,
             Tab::Github => h.max(190.0),
             Tab::Calendar => h.max(236.0),
             Tab::Focus => h.max(214.0),
@@ -786,6 +804,7 @@ impl App {
                 self.refresh_weather(false);
             }
             Tab::Calendar => self.refresh_calendar(false),
+            Tab::Sound => self.refresh_mixer(),
             Tab::Ai if now - self.usage_asked_ms > 15_000 => {
                 self.usage_asked_ms = now;
                 self.usage.refresh();
@@ -1008,7 +1027,7 @@ impl App {
                 self.update_targets();
             }
             Ev::MouseMove(x, y) => self.on_mouse_move(x, y),
-            Ev::MouseLeave if self.editing.is_some() => {
+            Ev::MouseLeave if self.editing.is_some() || self.slider_drag.is_some() => {
                 // Typing: stay open even if the cursor wanders off.
                 self.hover = false;
                 self.hovered_btn = None;
@@ -1058,6 +1077,9 @@ impl App {
                 }
             }
             Ev::Timer(T_VIS) => self.dirty = true,
+            Ev::Timer(T_TICK) if self.expanded && self.tab == Tab::Sound && usage::now_ms() - self.mixer_read_ms > 2000 => {
+                self.refresh_mixer();
+            }
             Ev::Timer(T_TICK) => {
                 // While the Claude tab is open, keep its numbers fresh.
                 if self.expanded && self.tab == Tab::Ai && usage::now_ms() - self.usage_asked_ms > 30_000 {
@@ -1093,6 +1115,17 @@ impl App {
             }
             Ev::MouseDown(x, y) => {
                 let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
+                if let Some(Btn::Slider(s)) = self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1)
+                    && let Some(&(_, track)) = self.slider_tracks.iter().find(|(t, _)| *t == s)
+                {
+                    self.slider_drag = Some((s, track));
+                    unsafe {
+                        SetCapture(self.hwnd);
+                    }
+                    let v = self.slider_at(track, dx);
+                    self.set_slider(s, v);
+                    return;
+                }
                 self.shelf_press = match self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1) {
                     Some(Btn::ShelfItem(i)) => Some((i, x, y)),
                     _ => None,
@@ -1121,6 +1154,14 @@ impl App {
             }
             Ev::Clipboard => {
                 if self.clip.on_update(self.owner) {
+                    self.dirty = true;
+                }
+            }
+            Ev::Wheel(delta) if self.expanded && self.tab == Tab::Sound => {
+                if let Some(Btn::Slider(s)) = self.hovered_btn {
+                    self.nudge_slider(s, delta as f32 / 120.0 * 0.05);
+                } else {
+                    self.sound_scroll -= delta as f32 / 120.0 * 34.0;
                     self.dirty = true;
                 }
             }
@@ -1329,6 +1370,11 @@ impl App {
     // ----- phase 2 ----------------------------------------------------------
 
     fn on_mouse_move(&mut self, x: i32, y: i32) {
+        if let Some((slider, track)) = self.slider_drag {
+            let v = self.slider_at(track, x as f32 / self.mon.scale);
+            self.set_slider(slider, v);
+            return;
+        }
         if !self.hover {
             self.hover = true;
             let mut tme =
@@ -1370,6 +1416,13 @@ impl App {
     }
 
     fn on_click(&mut self, x: i32, y: i32) {
+        if self.slider_drag.take().is_some() {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            self.dirty = true;
+            return;
+        }
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
         if !self.expanded && matches!(self.transient, Some(Transient::Agent(_))) {
             self.open_alert();
@@ -1466,6 +1519,20 @@ impl App {
                 }
             }
             Btn::Opt(o) => self.toggle_opt(o),
+            Btn::SoundPanel => {
+                if self.tab == Tab::Sound {
+                    let back = self.prev_tab;
+                    self.select_tab(back);
+                } else {
+                    if self.tab != Tab::Settings {
+                        self.prev_tab = self.tab;
+                    }
+                    self.sound_scroll = 0.0;
+                    self.select_tab(Tab::Sound);
+                }
+            }
+            Btn::Mute(s) => self.toggle_mute(s),
+            Btn::Slider(_) => {}
             Btn::Choice(c) => self.cycle_choice(c),
             Btn::OpenSettingsFile => open_settings_file(),
             Btn::Agent => self.open_alert(),
@@ -1738,6 +1805,7 @@ impl App {
             Tab::Focus => self.draw_focus(f, r, a),
             Tab::Shelf => self.draw_shelf(f, r, a),
             Tab::Settings => self.draw_settings(f, r, a),
+            Tab::Sound => self.draw_sound(f, r, a),
         }
     }
 

@@ -19,6 +19,7 @@ mod gfx;
 mod github;
 mod http;
 mod media;
+mod mixer;
 mod mousehook;
 mod osd;
 mod power;

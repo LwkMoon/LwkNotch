@@ -25,7 +25,7 @@ pub fn take_device_change() -> Option<String> {
     DEVICE_CHANGED.lock().unwrap().take()
 }
 
-fn device_name(dev: &IMMDevice) -> Option<String> {
+pub fn device_name(dev: &IMMDevice) -> Option<String> {
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
     unsafe {

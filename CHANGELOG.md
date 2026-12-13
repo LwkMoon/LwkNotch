@@ -35,5 +35,6 @@ The first release.
 - A welcome pop-up on first run; tray menu with Open, Quick Snip, Settings.
 - "Playing on …" pop-up when the audio output device changes.
 - Quiet mode: pause pop-ups for an hour (a lavender dot shows it's on).
+- Volume mixer: master volume and per-app sliders with mute.
 - Alt+Shift+N opens/closes the notch.
 - `lwknotch setup-claude` adds Claude Code hooks.
