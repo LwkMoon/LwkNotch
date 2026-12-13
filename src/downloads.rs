@@ -105,12 +105,11 @@ fn scan(dir: &Path) -> HashMap<String, u64> {
             if ignored(&name) {
                 continue;
             }
-            if let Ok(m) = e.metadata() {
-                if m.is_file() {
+            if let Ok(m) = e.metadata()
+                && m.is_file() {
                     let size = if is_partial(&name) { live_size(&e.path()).unwrap_or(m.len()) } else { m.len() };
                     out.insert(name, size);
                 }
-            }
         }
     }
     out
@@ -121,7 +120,9 @@ pub fn start(hwnd: HWND, msg: u32) {
     *SHARED.lock().unwrap() = Some(Shared::default());
     let target = hwnd.0 as isize;
     std::thread::spawn(move || unsafe {
-        let Ok(h) = FindFirstChangeNotificationW(&HSTRING::from(dir.as_os_str()), false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE) else {
+        let Ok(h) =
+            FindFirstChangeNotificationW(&HSTRING::from(dir.as_os_str()), false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE)
+        else {
             return;
         };
         let mut known: HashSet<String> = scan(&dir).into_keys().collect();
@@ -170,10 +171,8 @@ pub fn start(hwnd: HWND, msg: u32) {
             }
             known = files.into_keys().collect();
             partials = next;
-            let mut active: Vec<Active> = partials
-                .iter()
-                .map(|(n, &(size, _, speed))| Active { name: display_name(n), size, speed })
-                .collect();
+            let mut active: Vec<Active> =
+                partials.iter().map(|(n, &(size, _, speed))| Active { name: display_name(n), size, speed }).collect();
             active.sort_by(|a, b| a.name.cmp(&b.name));
             if let Some(s) = SHARED.lock().unwrap().as_mut() {
                 s.active = active;

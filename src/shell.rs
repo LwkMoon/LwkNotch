@@ -51,8 +51,8 @@ unsafe fn bitmap_to_image(hbmp: HBITMAP) -> Option<Image> {
             return None;
         }
         // Bitmaps without alpha come back fully transparent: make them opaque.
-        if px.chunks_exact(4).all(|p| p[3] == 0) {
-            for p in px.chunks_exact_mut(4) {
+        if px.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
+            for p in px.as_chunks_mut::<4>().0 {
                 p[3] = 255;
             }
         }
@@ -81,11 +81,8 @@ pub fn pick_files(owner: HWND, title: &str, filters: &[(&str, &str)], start_dir:
         let Ok(dialog) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) else { return out };
         let names: Vec<HSTRING> = filters.iter().map(|f| HSTRING::from(f.0)).collect();
         let specs: Vec<HSTRING> = filters.iter().map(|f| HSTRING::from(f.1)).collect();
-        let spec: Vec<COMDLG_FILTERSPEC> = names
-            .iter()
-            .zip(&specs)
-            .map(|(n, s)| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(s.as_ptr()) })
-            .collect();
+        let spec: Vec<COMDLG_FILTERSPEC> =
+            names.iter().zip(&specs).map(|(n, s)| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(s.as_ptr()) }).collect();
         if !spec.is_empty() {
             let _ = dialog.SetFileTypes(&spec);
         }
@@ -97,25 +94,23 @@ pub fn pick_files(owner: HWND, title: &str, filters: &[(&str, &str)], start_dir:
             }
             let _ = dialog.SetOptions(o);
         }
-        if let Some(dir) = start_dir {
-            if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(dir), None) {
+        if let Some(dir) = start_dir
+            && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(dir), None) {
                 let _ = dialog.SetFolder(&item);
             }
-        }
         if dialog.Show(Some(owner)).is_err() {
             return out; // cancelled
         }
         let Ok(items) = dialog.GetResults() else { return out };
         let n = items.GetCount().unwrap_or(0);
         for i in 0..n {
-            if let Ok(item) = items.GetItemAt(i) {
-                if let Ok(p) = item.GetDisplayName(SIGDN_FILESYSPATH) {
+            if let Ok(item) = items.GetItemAt(i)
+                && let Ok(p) = item.GetDisplayName(SIGDN_FILESYSPATH) {
                     if let Ok(s) = p.to_string() {
                         out.push(s);
                     }
                     CoTaskMemFree(Some(p.0 as _));
                 }
-            }
         }
     }
     out

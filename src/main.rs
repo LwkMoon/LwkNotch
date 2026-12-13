@@ -8,13 +8,13 @@ mod agent;
 mod anim;
 mod app;
 mod audio;
+mod autostart;
 mod bluetooth;
 mod calendar;
 mod clipboard;
+mod coverage;
 mod downloads;
 mod dragdrop;
-mod autostart;
-mod coverage;
 mod gfx;
 mod github;
 mod http;
@@ -46,7 +46,14 @@ fn main() {
             let enable = args.get(2).map(String::as_str) != Some("--remove");
             if let Err(e) = agent::set_hooks(enable) {
                 let msg = windows::core::HSTRING::from(format!("Couldn't update Claude Code settings:\n{e}"));
-                unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &msg, w!("LWK Notch"), windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING) };
+                unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                        None,
+                        &msg,
+                        w!("LWK Notch"),
+                        windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING,
+                    )
+                };
             }
             return;
         }

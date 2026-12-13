@@ -54,15 +54,8 @@ unsafe fn track_location(fg: HWND) {
         if pid == 0 || pid == GetCurrentProcessId() {
             return;
         }
-        let h = SetWinEventHook(
-            EVENT_OBJECT_LOCATIONCHANGE,
-            EVENT_OBJECT_LOCATIONCHANGE,
-            None,
-            Some(on_event),
-            pid,
-            0,
-            WINEVENT_OUTOFCONTEXT,
-        );
+        let h =
+            SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(on_event), pid, 0, WINEVENT_OUTOFCONTEXT);
         LOC_HOOK.store(h.0 as isize, Ordering::Relaxed);
     }
 }
@@ -164,13 +157,11 @@ unsafe fn counts_as_cover(hwnd: HWND, scan: &Scan) -> bool {
         if SHELL.contains(&class.as_str()) {
             return false;
         }
-        if !scan.ignored.is_empty() {
-            if let Some(name) = process_name(pid) {
-                if scan.ignored.iter().any(|i| i.eq_ignore_ascii_case(&name)) {
+        if !scan.ignored.is_empty()
+            && let Some(name) = process_name(pid)
+                && scan.ignored.iter().any(|i| i.eq_ignore_ascii_case(&name)) {
                     return false;
                 }
-            }
-        }
         true
     }
 }
@@ -224,7 +215,5 @@ pub fn fullscreen(monitor: RECT) -> bool {
 
 /// True while an exclusive full-screen game or presentation is running.
 pub fn game_mode() -> bool {
-    unsafe {
-        matches!(SHQueryUserNotificationState(), Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE)
-    }
+    unsafe { matches!(SHQueryUserNotificationState(), Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE) }
 }

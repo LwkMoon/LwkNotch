@@ -235,8 +235,7 @@ pub fn watch(hwnd: isize, msg: u32) {
     let d = dir();
     let _ = std::fs::create_dir_all(&d);
     std::thread::spawn(move || unsafe {
-        let Ok(h) = FindFirstChangeNotificationW(&HSTRING::from(d.as_os_str()), false, FILE_NOTIFY_CHANGE_LAST_WRITE)
-        else {
+        let Ok(h) = FindFirstChangeNotificationW(&HSTRING::from(d.as_os_str()), false, FILE_NOTIFY_CHANGE_LAST_WRITE) else {
             return;
         };
         loop {

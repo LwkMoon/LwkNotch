@@ -80,7 +80,14 @@ impl App {
 
         // Month grid.
         let grid = Rect::new(r.x + pad, top, 190.0, r.h - 40.0 - 14.0);
-        f.text(&format!("{} {}", MONTH_NAMES[(m - 1) as usize], y), Rect::new(grid.x + 2.0, grid.y, 130.0, 20.0), 12.5, Weight::Semibold, Align::Left, Color::white(0.92 * a));
+        f.text(
+            &format!("{} {}", MONTH_NAMES[(m - 1) as usize], y),
+            Rect::new(grid.x + 2.0, grid.y, 130.0, 20.0),
+            12.5,
+            Weight::Semibold,
+            Align::Left,
+            Color::white(0.92 * a),
+        );
         let prev = Rect::new(grid.right() - 46.0, grid.y - 2.0, 22.0, 22.0);
         let next = Rect::new(grid.right() - 22.0, grid.y - 2.0, 22.0, 22.0);
         self.button(f, prev, Btn::CalPrev, GLYPH_PREV_MONTH, 9.0, a);
@@ -88,7 +95,14 @@ impl App {
         let cw = grid.w / 7.0;
         let ch = 21.0;
         for (i, d) in ["M", "T", "W", "T", "F", "S", "S"].iter().enumerate() {
-            f.text(d, Rect::new(grid.x + i as f32 * cw, grid.y + 22.0, cw, 14.0), 9.5, Weight::Semibold, Align::Center, Color::white(0.35 * a));
+            f.text(
+                d,
+                Rect::new(grid.x + i as f32 * cw, grid.y + 22.0, cw, 14.0),
+                9.5,
+                Weight::Semibold,
+                Align::Center,
+                Color::white(0.35 * a),
+            );
         }
         let first = days_from_civil(y, m, 1);
         let lead = (first + 3).rem_euclid(7); // Monday = 0
@@ -106,8 +120,21 @@ impl App {
             } else if self.hovered_btn == Some(Btn::CalDay(day)) {
                 f.fill_circle(cell.cx(), cell.cy(), 9.5, Color::white(0.08 * a));
             }
-            let alpha = if day == today { 1.0 } else if in_month { 0.85 } else { 0.25 };
-            f.text(&dd.to_string(), cell, 10.5, if day == today { Weight::Bold } else { Weight::Regular }, Align::Center, Color::white(alpha * a));
+            let alpha = if day == today {
+                1.0
+            } else if in_month {
+                0.85
+            } else {
+                0.25
+            };
+            f.text(
+                &dd.to_string(),
+                cell,
+                10.5,
+                if day == today { Weight::Bold } else { Weight::Regular },
+                Align::Center,
+                Color::white(alpha * a),
+            );
             if in_month && day != today && !self.events_on(day).is_empty() {
                 f.fill_circle(cell.cx(), cell.bottom() - 2.0, 1.4, self.accent().with_alpha(0.9 * a));
             }
@@ -146,13 +173,34 @@ impl App {
             let past = e.end < now && !e.all_day;
             let when = if e.all_day { "All day".to_string() } else { format!("{} – {}", fmt_clock(e.start), fmt_clock(e.end)) };
             f.fill_round(Rect::new(list.x, y + 3.0, 3.0, 26.0), 1.5, self.accent().with_alpha(if past { 0.35 } else { 1.0 } * a));
-            f.text(&e.title, Rect::new(list.x + 10.0, y, list.w - 10.0, 17.0), 12.0, Weight::Semibold, Align::Left, Color::white(if past { 0.45 } else { 0.92 } * a));
+            f.text(
+                &e.title,
+                Rect::new(list.x + 10.0, y, list.w - 10.0, 17.0),
+                12.0,
+                Weight::Semibold,
+                Align::Left,
+                Color::white(if past { 0.45 } else { 0.92 } * a),
+            );
             let sub = if e.location.is_empty() { when } else { format!("{when}  ·  {}", e.location) };
-            f.text(&sub, Rect::new(list.x + 10.0, y + 16.0, list.w - 10.0, 15.0), 10.5, Weight::Regular, Align::Left, Color::white(0.45 * a));
+            f.text(
+                &sub,
+                Rect::new(list.x + 10.0, y + 16.0, list.w - 10.0, 15.0),
+                10.5,
+                Weight::Regular,
+                Align::Left,
+                Color::white(0.45 * a),
+            );
             y += 36.0;
         }
         if events.len() > 5 {
-            f.text(&format!("+{} more", events.len() - 5), Rect::new(list.x + 10.0, y, list.w, 14.0), 10.5, Weight::Regular, Align::Left, Color::white(0.4 * a));
+            f.text(
+                &format!("+{} more", events.len() - 5),
+                Rect::new(list.x + 10.0, y, list.w, 14.0),
+                10.5,
+                Weight::Regular,
+                Align::Left,
+                Color::white(0.4 * a),
+            );
         }
         // Footer: linked calendars.
         let foot = Rect::new(list.x, list.bottom() - 18.0, list.w, 18.0);
@@ -182,7 +230,11 @@ impl App {
         match &editing {
             Some(t) if !t.is_empty() => {
                 // Show the end of long links, where the typing happens.
-                let shown: String = if t.chars().count() > 34 { format!("…{}", t.chars().rev().take(33).collect::<Vec<_>>().into_iter().rev().collect::<String>()) } else { t.clone() };
+                let shown: String = if t.chars().count() > 34 {
+                    format!("…{}", t.chars().rev().take(33).collect::<Vec<_>>().into_iter().rev().collect::<String>())
+                } else {
+                    t.clone()
+                };
                 f.text(&shown, tr, 11.5, Weight::Regular, Align::Left, Color::white(0.9 * a));
                 let w = f.measure(&shown, 11.5, Weight::Regular).min(tr.w);
                 f.line(tr.x + w + 1.0, field.y + 7.0, tr.x + w + 1.0, field.bottom() - 7.0, Color::white(0.9 * a), 1.2);
@@ -201,7 +253,14 @@ impl App {
             "calendars → Publish → ICS link",
         ];
         for (i, line) in help.iter().enumerate() {
-            f.text(line, Rect::new(list.x, field.bottom() + 8.0 + i as f32 * 15.0, list.w, 14.0), 10.0, Weight::Regular, Align::Left, Color::white(0.38 * a));
+            f.text(
+                line,
+                Rect::new(list.x, field.bottom() + 8.0 + i as f32 * 15.0, list.w, 14.0),
+                10.0,
+                Weight::Regular,
+                Align::Left,
+                Color::white(0.38 * a),
+            );
         }
         if let Some(e) = &self.cal_error {
             f.text(e, Rect::new(list.x, list.bottom() - 18.0, list.w, 16.0), 10.5, Weight::Regular, Align::Left, RED.with_alpha(a));
@@ -213,10 +272,23 @@ impl App {
 pub(super) fn fmt_clock(ms: i64) -> String {
     let local = ms + calendar::local_offset_ms();
     let t = local.rem_euclid(DAY_MS) / 60_000;
-    let st = windows::Win32::Foundation::SYSTEMTIME { wHour: (t / 60) as u16, wMinute: (t % 60) as u16, wYear: 2000, wMonth: 1, wDay: 1, ..Default::default() };
+    let st = windows::Win32::Foundation::SYSTEMTIME {
+        wHour: (t / 60) as u16,
+        wMinute: (t % 60) as u16,
+        wYear: 2000,
+        wMonth: 1,
+        wDay: 1,
+        ..Default::default()
+    };
     let mut buf = [0u16; 32];
     let n = unsafe {
-        windows::Win32::Globalization::GetTimeFormatEx(PCWSTR::null(), windows::Win32::Globalization::TIME_NOSECONDS, Some(&st), PCWSTR::null(), Some(&mut buf))
+        windows::Win32::Globalization::GetTimeFormatEx(
+            PCWSTR::null(),
+            windows::Win32::Globalization::TIME_NOSECONDS,
+            Some(&st),
+            PCWSTR::null(),
+            Some(&mut buf),
+        )
     };
     String::from_utf16_lossy(&buf[..(n.max(1) - 1) as usize])
 }

@@ -37,7 +37,11 @@ impl Tab {
                 for i in 0..3 {
                     for j in 0..3 {
                         let alpha = [0.35, 0.7, 1.0][(i + j) % 3];
-                        f.fill_round(Rect::new(r.cx() - 5.5 + i as f32 * 4.0, r.cy() - 5.5 + j as f32 * 4.0, 3.0, 3.0), 0.8, c.with_alpha(alpha));
+                        f.fill_round(
+                            Rect::new(r.cx() - 5.5 + i as f32 * 4.0, r.cy() - 5.5 + j as f32 * 4.0, 3.0, 3.0),
+                            0.8,
+                            c.with_alpha(alpha),
+                        );
                     }
                 }
                 return;

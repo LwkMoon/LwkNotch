@@ -6,12 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use windows::Devices::Bluetooth::BluetoothDevice;
 use windows::Devices::Enumeration::*;
-use windows_collections::{IIterable, IMapView};
 use windows::Foundation::{IReference, TypedEventHandler};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::*;
+use windows_collections::{IIterable, IMapView};
 
 const IS_CONNECTED: &str = "System.Devices.Aep.IsConnected";
 
@@ -57,7 +57,11 @@ pub fn start(hwnd: HWND, msg: u32) {
         let Some(watcher) = (|| -> Result<DeviceWatcher> {
             let selector = BluetoothDevice::GetDeviceSelectorFromPairingState(true)?;
             let props: IIterable<HSTRING> = vec![HSTRING::from(IS_CONNECTED)].into();
-            DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(&selector, &props, DeviceInformationKind::AssociationEndpoint)
+            DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(
+                &selector,
+                &props,
+                DeviceInformationKind::AssociationEndpoint,
+            )
         })()
         .ok() else {
             return;

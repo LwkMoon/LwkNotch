@@ -110,7 +110,13 @@ fn make_icon(size: i32) -> HICON {
                             continue;
                         }
                         // Round only the bottom corners.
-                        let cx = if x < x0 + r { x0 + r } else if x > x1 - r { x1 - r } else { x };
+                        let cx = if x < x0 + r {
+                            x0 + r
+                        } else if x > x1 - r {
+                            x1 - r
+                        } else {
+                            x
+                        };
                         let cy = if y > y1 - r { y1 - r } else { y };
                         if (x - cx).powi(2) + (y - cy).powi(2) <= r * r {
                             cover += 1;

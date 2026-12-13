@@ -180,10 +180,7 @@ impl Gfx {
         unsafe {
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                },
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
                 dpiX: self.dpi,
                 dpiY: self.dpi,
                 usage: D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE,
@@ -230,7 +227,8 @@ impl Gfx {
             use windows::Win32::UI::WindowsAndMessaging::*;
             let size = SIZE { cx: w as i32, cy: h as i32 };
             let src = POINT::default();
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let blend =
+                BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
             let _ = UpdateLayeredWindow(self.hwnd, None, None, Some(&size), Some(dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
         }
     }
@@ -341,8 +339,8 @@ impl Drop for Surface {
 fn pick_font(dwrite: &IDWriteFactory, names: &[&str]) -> HSTRING {
     unsafe {
         let mut coll: Option<IDWriteFontCollection> = None;
-        if dwrite.GetSystemFontCollection(&mut coll, false).is_ok() {
-            if let Some(coll) = coll {
+        if dwrite.GetSystemFontCollection(&mut coll, false).is_ok()
+            && let Some(coll) = coll {
                 for n in names {
                     let mut idx = 0u32;
                     let mut exists = BOOL(0);
@@ -352,7 +350,6 @@ fn pick_font(dwrite: &IDWriteFactory, names: &[&str]) -> HSTRING {
                     }
                 }
             }
-        }
     }
     HSTRING::from(*names.last().unwrap())
 }
@@ -500,6 +497,7 @@ impl Frame<'_> {
         self.draw_text(&s, r, size, Weight::Regular, Align::Center, c, true);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_text(&mut self, s: &str, r: Rect, size: f32, weight: Weight, align: Align, c: Color, icon: bool) {
         if c.a <= 0.003 || s.is_empty() {
             return;
@@ -507,14 +505,7 @@ impl Frame<'_> {
         let fmt = self.g.format(size, weight, align, icon);
         let wide: Vec<u16> = s.encode_utf16().collect();
         unsafe {
-            self.t.DrawText(
-                &wide,
-                &fmt,
-                &r.d2d(),
-                self.brush(c),
-                D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                DWRITE_MEASURING_MODE_NATURAL,
-            );
+            self.t.DrawText(&wide, &fmt, &r.d2d(), self.brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
 
@@ -540,10 +531,7 @@ impl Frame<'_> {
                     self.g.image_cache.clear();
                 }
                 let props = D2D1_BITMAP_PROPERTIES {
-                    pixelFormat: D2D1_PIXEL_FORMAT {
-                        format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                    },
+                    pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
                     dpiX: 96.0,
                     dpiY: 96.0,
                 };

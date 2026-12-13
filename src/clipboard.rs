@@ -81,13 +81,12 @@ impl Clipboard {
             fmt_ignore: reg(w!("Clipboard Viewer Ignore")),
             version: 0,
         };
-        if let Ok(text) = std::fs::read_to_string(pins_path()) {
-            if let Ok(pins) = serde_json::from_str::<PinFile>(&text) {
+        if let Ok(text) = std::fs::read_to_string(pins_path())
+            && let Ok(pins) = serde_json::from_str::<PinFile>(&text) {
                 for t in pins.text.into_iter().rev() {
                     c.insert_text(t, true, 0);
                 }
             }
-        }
         c
     }
 
@@ -153,13 +152,11 @@ impl Clipboard {
             if IsClipboardFormatAvailable(self.fmt_exclude).is_ok() || IsClipboardFormatAvailable(self.fmt_ignore).is_ok() {
                 return false;
             }
-            if IsClipboardFormatAvailable(self.fmt_can_include).is_ok() {
-                if let Some(bytes) = read_global(self.fmt_can_include) {
-                    if bytes.len() >= 4 && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == 0 {
+            if IsClipboardFormatAvailable(self.fmt_can_include).is_ok()
+                && let Some(bytes) = read_global(self.fmt_can_include)
+                    && bytes.len() >= 4 && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == 0 {
                         return false;
                     }
-                }
-            }
         }
         // Copy the raw data out and release the clipboard right away;
         // decoding and compressing happen after, without blocking other apps.
@@ -178,7 +175,7 @@ impl Clipboard {
         let now = crate::usage::now_ms();
         match raw {
             Some(Raw::Text(bytes)) => {
-                let wide: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                let wide: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                 let mut text = String::from_utf16_lossy(&wide);
                 if text.trim().is_empty() {
                     return false;
@@ -196,7 +193,14 @@ impl Clipboard {
                 } else {
                     let Some(png) = self.wic.as_ref().and_then(|wic| encode_png(wic, w, h, &bgra)) else { return false };
                     let thumb = Some(Arc::new(thumbnail(w, h, &bgra)));
-                    self.items.push(Clip { id, data: ClipData::Image { png }, preview: format!("Image · {w}×{h}"), thumb, time_ms: now, pinned: false });
+                    self.items.push(Clip {
+                        id,
+                        data: ClipData::Image { png },
+                        preview: format!("Image · {w}×{h}"),
+                        thumb,
+                        time_ms: now,
+                        pinned: false,
+                    });
                 }
             }
             None => return false,
@@ -215,7 +219,9 @@ impl Clipboard {
                 bytes.shrink_to_fit();
                 Some((CF_UNICODETEXT, bytes))
             }
-            ClipData::Image { png, .. } => self.wic.as_ref().and_then(|wic| decode_png(wic, png)).map(|(w, h, px)| (CF_DIB, bgra_to_dib(w, h, &px))),
+            ClipData::Image { png, .. } => {
+                self.wic.as_ref().and_then(|wic| decode_png(wic, png)).map(|(w, h, px)| (CF_DIB, bgra_to_dib(w, h, &px)))
+            }
         };
         let Some((format, bytes)) = payload else { return false };
         set_data(owner, format, &bytes)
@@ -285,7 +291,7 @@ pub fn read_text(owner: HWND) -> Option<String> {
     let _guard = ClipGuard::open(owner)?;
     unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT) }.ok()?;
     let bytes = read_global(CF_UNICODETEXT)?;
-    let wide: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+    let wide: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
     Some(String::from_utf16_lossy(&wide))
 }
 

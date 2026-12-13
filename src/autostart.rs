@@ -9,9 +9,7 @@ const VALUE: PCWSTR = w!("LwkNotch");
 
 fn open() -> Option<HKEY> {
     let mut key = HKEY::default();
-    unsafe {
-        (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, KEY_READ | KEY_WRITE, &mut key) == ERROR_SUCCESS).then_some(key)
-    }
+    unsafe { (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, KEY_READ | KEY_WRITE, &mut key) == ERROR_SUCCESS).then_some(key) }
 }
 
 pub fn is_enabled() -> bool {

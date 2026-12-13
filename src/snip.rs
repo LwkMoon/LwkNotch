@@ -48,7 +48,7 @@ pub fn capture_screen() -> Option<Capture> {
             let mut px = Vec::new();
             if ok && !bits.is_null() {
                 px = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
-                for p in px.chunks_exact_mut(4) {
+                for p in px.as_chunks_mut::<4>().0 {
                     p[3] = 255;
                 }
             }
@@ -93,6 +93,13 @@ pub fn save_png(w: u32, h: u32, px: &[u8]) -> Option<PathBuf> {
 pub fn show_in_folder(path: &std::path::Path) {
     let args = windows::core::HSTRING::from(format!("/select,\"{}\"", path.display()));
     unsafe {
-        ShellExecuteW(None, windows::core::w!("open"), windows::core::w!("explorer.exe"), &args, windows::core::PCWSTR::null(), SW_SHOWNORMAL);
+        ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            windows::core::w!("explorer.exe"),
+            &args,
+            windows::core::PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
     }
 }

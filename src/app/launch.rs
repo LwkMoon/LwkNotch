@@ -65,7 +65,14 @@ impl App {
             f.fill_round(cell, 10.0, Color::white(0.1 * a));
             let label = if paths.is_empty() { "Add your favourite apps" } else { "Add an app" };
             let nw = f.measure(label, 10.5, Weight::Semibold) + 14.0;
-            f.text(label, Rect::new(cell.cx() - nw / 2.0, cell.bottom() + 1.0, nw, 15.0), 10.5, Weight::Semibold, Align::Center, Color::white(0.75 * a));
+            f.text(
+                label,
+                Rect::new(cell.cx() - nw / 2.0, cell.bottom() + 1.0, nw, 15.0),
+                10.5,
+                Weight::Semibold,
+                Align::Center,
+                Color::white(0.75 * a),
+            );
         }
         let plus = Rect::new(cell.cx() - ICON / 2.0, iy, ICON, ICON);
         f.stroke_round(Rect::new(plus.x + 2.0, plus.y + 2.0, plus.w - 4.0, plus.h - 4.0), 7.0, Color::white(0.25 * a), 1.0);

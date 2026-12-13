@@ -76,9 +76,7 @@ fn save_cache(c: &Contributions) {
 pub fn fetch(username: String, hwnd: HWND, msg: u32) {
     let target = hwnd.0 as isize;
     std::thread::spawn(move || {
-        let r = valid_username(&username)
-            .then(|| get(&format!("/users/{username}/contributions")))
-            .unwrap_or_else(|| Err("That isn't a valid GitHub username".into()))
+        let r = if valid_username(&username) { get(&format!("/users/{username}/contributions")) } else { Err("That isn't a valid GitHub username".into()) }
             .and_then(|html| parse(&username, &html));
         if let Ok(c) = &r {
             save_cache(c);
@@ -96,7 +94,8 @@ pub fn valid_username(u: &str) -> bool {
 
 /// HTTPS GET from github.com; returns the body.
 fn get(path: &str) -> std::result::Result<String, String> {
-    crate::http::get(&format!("https://github.com{path}")).map_err(|e| if e == "404" { "No GitHub user with that name".to_string() } else { e })
+    crate::http::get(&format!("https://github.com{path}"))
+        .map_err(|e| if e == "404" { "No GitHub user with that name".to_string() } else { e })
 }
 
 fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
@@ -149,7 +148,15 @@ fn parse(username: &str, html: &str) -> std::result::Result<Contributions, Strin
         .find("contributions\n")
         .and_then(|i| {
             let before = html[..i].trim_end();
-            let digits: String = before.chars().rev().take_while(|c| c.is_ascii_digit() || *c == ',').collect::<String>().chars().rev().filter(|c| *c != ',').collect();
+            let digits: String = before
+                .chars()
+                .rev()
+                .take_while(|c| c.is_ascii_digit() || *c == ',')
+                .collect::<String>()
+                .chars()
+                .rev()
+                .filter(|c| *c != ',')
+                .collect();
             digits.parse().ok()
         })
         .unwrap_or(summed);

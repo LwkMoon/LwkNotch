@@ -172,8 +172,8 @@ impl Worker {
             let mut info = self.info.lock().unwrap().clone();
             info.has_session = true;
 
-            if want_props {
-                if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
+            if want_props
+                && let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
                     let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
                     let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
                     let changed = title != info.title || artist != info.artist || info.art.is_none();
@@ -187,10 +187,12 @@ impl Worker {
                         info.art = art.map(Arc::new);
                     }
                 }
-            }
             if want_playback || want_props {
                 if let Ok(pb) = s.GetPlaybackInfo() {
-                    info.playing = pb.PlaybackStatus().map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing).unwrap_or(false);
+                    info.playing = pb
+                        .PlaybackStatus()
+                        .map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+                        .unwrap_or(false);
                     if let Ok(c) = pb.Controls() {
                         info.can_next = c.IsNextEnabled().unwrap_or(true);
                         info.can_prev = c.IsPreviousEnabled().unwrap_or(true);
@@ -267,7 +269,7 @@ fn decode_art(wic: &IWICImagingFactory, thumb: &windows::Storage::Streams::IRand
 /// A vivid version of the artwork's average color.
 fn accent_color(img: &Image) -> Color {
     let (mut r, mut g, mut b, mut n) = (0f32, 0f32, 0f32, 0f32);
-    for px in img.pixels.chunks_exact(4).step_by(7) {
+    for px in img.pixels.as_chunks::<4>().0.iter().step_by(7) {
         let (pb, pg, pr) = (px[0] as f32, px[1] as f32, px[2] as f32);
         let max = pr.max(pg).max(pb);
         let min = pr.min(pg).min(pb);

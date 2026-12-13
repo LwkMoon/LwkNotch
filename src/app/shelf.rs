@@ -119,7 +119,14 @@ impl App {
             f.icon(GLYPH_DROP, Rect::new(zone.x, zone.cy() - 30.0, zone.w, 30.0), 20.0, c.with_alpha(a));
             let title = if self.drop_hover { "Drop to add to the shelf" } else { "Drop files here" };
             f.text(title, Rect::new(zone.x, zone.cy() + 2.0, zone.w, 20.0), 13.0, Weight::Semibold, Align::Center, Color::white(0.9 * a));
-            f.text("Park files here, then drag them out anywhere", Rect::new(zone.x, zone.cy() + 22.0, zone.w, 18.0), 11.0, Weight::Regular, Align::Center, Color::white(0.42 * a));
+            f.text(
+                "Park files here, then drag them out anywhere",
+                Rect::new(zone.x, zone.cy() + 22.0, zone.w, 18.0),
+                11.0,
+                Weight::Regular,
+                Align::Center,
+                Color::white(0.42 * a),
+            );
             return;
         }
         let max_scroll = (n as f32 * ROW - list.h).max(0.0);
@@ -143,7 +150,14 @@ impl App {
             }
             let tx = ir.right() + 10.0;
             let right_w = if hovered { 64.0 } else { 70.0 };
-            f.text(&shell::display_name(&path), Rect::new(tx, row.y, row.right() - right_w - tx, row.h), 12.0, Weight::Regular, Align::Left, Color::white(0.9 * a));
+            f.text(
+                &shell::display_name(&path),
+                Rect::new(tx, row.y, row.right() - right_w - tx, row.h),
+                12.0,
+                Weight::Regular,
+                Align::Left,
+                Color::white(0.9 * a),
+            );
             self.buttons.push((row, Btn::ShelfItem(i)));
             if hovered {
                 let reveal = Rect::new(row.right() - 56.0, row.cy() - 12.0, 24.0, 24.0);
@@ -156,7 +170,14 @@ impl App {
                     self.buttons.push((b, btn));
                 }
             } else {
-                f.text(&size_label(&path), Rect::new(row.right() - 76.0, row.y, 68.0, row.h), 10.5, Weight::Regular, Align::Right, Color::white(0.42 * a));
+                f.text(
+                    &size_label(&path),
+                    Rect::new(row.right() - 76.0, row.y, 68.0, row.h),
+                    10.5,
+                    Weight::Regular,
+                    Align::Right,
+                    Color::white(0.42 * a),
+                );
             }
         }
         f.pop_clip();

@@ -85,7 +85,9 @@ fn query(h: HANDLE) -> Wifi {
             }
             let mut size = 0u32;
             let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
-            if WlanQueryInterface(h, &info.InterfaceGuid, wlan_intf_opcode_current_connection, None, &mut size, &mut data, None) == 0 && !data.is_null() {
+            if WlanQueryInterface(h, &info.InterfaceGuid, wlan_intf_opcode_current_connection, None, &mut size, &mut data, None) == 0
+                && !data.is_null()
+            {
                 let attrs = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
                 let ssid = &attrs.wlanAssociationAttributes.dot11Ssid;
                 out.connected = true;

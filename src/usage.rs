@@ -233,11 +233,10 @@ impl Scanner {
                 }
             }
         }
-        if let Some(s) = start {
-            if now < s + BLOCK_MS {
+        if let Some(s) = start
+            && now < s + BLOCK_MS {
                 u.window = Some((stat, s + BLOCK_MS - now));
             }
-        }
         u
     }
 }
@@ -257,12 +256,8 @@ fn collect_jsonl(dir: &Path, out: &mut Vec<(PathBuf, u64, i64)>, depth: u32) {
         if meta.is_dir() {
             collect_jsonl(&p, out, depth + 1);
         } else if p.extension().is_some_and(|x| x == "jsonl") {
-            let mtime = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0);
+            let mtime =
+                meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0);
             out.push((p, meta.len(), mtime));
         }
     }

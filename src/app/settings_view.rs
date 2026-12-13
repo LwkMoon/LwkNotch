@@ -137,7 +137,14 @@ impl App {
             match line {
                 Line::Header(title) => {
                     if y + HEADER > list.y && y < list.bottom() {
-                        f.text(title, Rect::new(list.x + 4.0, y + 6.0, list.w, 18.0), 10.5, Weight::Semibold, Align::Left, Color::white(0.4 * a));
+                        f.text(
+                            title,
+                            Rect::new(list.x + 4.0, y + 6.0, list.w, 18.0),
+                            10.5,
+                            Weight::Semibold,
+                            Align::Left,
+                            Color::white(0.4 * a),
+                        );
                     }
                     y += HEADER;
                 }
@@ -148,7 +155,14 @@ impl App {
                         if self.hovered_btn == Some(btn) {
                             f.fill_round(row, 8.0, Color::white(0.06 * a));
                         }
-                        f.text(label, Rect::new(row.x + 8.0, row.y, row.w - 60.0, row.h), 12.0, Weight::Regular, Align::Left, Color::white(0.88 * a));
+                        f.text(
+                            label,
+                            Rect::new(row.x + 8.0, row.y, row.w - 60.0, row.h),
+                            12.0,
+                            Weight::Regular,
+                            Align::Left,
+                            Color::white(0.88 * a),
+                        );
                         draw_switch(f, Rect::new(row.right() - 44.0, row.cy() - 9.0, 34.0, 18.0), self.opt_value(*opt), a);
                         self.buttons.push((row, btn));
                     }

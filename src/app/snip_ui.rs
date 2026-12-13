@@ -268,13 +268,21 @@ impl App {
 
         let mut bx = tx;
         let by = r.bottom() - 40.0;
-        let buttons: [(&str, Btn); 2] = if saved.is_some() { [("Show in folder", Btn::SnipShow), ("Copy", Btn::SnipCopy)] } else { [("Save", Btn::SnipSave), ("Copy", Btn::SnipCopy)] };
+        let buttons: [(&str, Btn); 2] = if saved.is_some() {
+            [("Show in folder", Btn::SnipShow), ("Copy", Btn::SnipCopy)]
+        } else {
+            [("Save", Btn::SnipSave), ("Copy", Btn::SnipCopy)]
+        };
         for (label, btn) in buttons {
             let bw = f.measure(label, 12.0, Weight::Semibold) + 26.0;
             let b = Rect::new(bx, by, bw, 26.0);
             let primary = matches!(btn, Btn::SnipSave | Btn::SnipShow);
             let hovered = self.hovered_btn == Some(btn);
-            let fill = if primary { self.accent().with_alpha(if hovered { 1.0 } else { 0.85 }) } else { Color::white(if hovered { 0.2 } else { 0.12 }) };
+            let fill = if primary {
+                self.accent().with_alpha(if hovered { 1.0 } else { 0.85 })
+            } else {
+                Color::white(if hovered { 0.2 } else { 0.12 })
+            };
             f.fill_round(b, 13.0, fill.with_alpha(a));
             f.text(label, b, 12.0, Weight::Semibold, Align::Center, Color::white(0.97 * a));
             self.buttons.push((b, btn));
