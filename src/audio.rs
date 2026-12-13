@@ -126,16 +126,14 @@ pub fn start(hwnd: HWND, msg: u32) {
         let mut first = true;
         loop {
             let device = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia);
-            if !first {
-                if let Some(name) = device.as_ref().ok().and_then(device_name) {
-                    *DEVICE_CHANGED.lock().unwrap() = Some(name);
-                    let _ = PostMessageW(
-                        Some(HWND(TARGET.load(Ordering::Relaxed) as _)),
-                        MSG.load(Ordering::Relaxed),
-                        WPARAM(DEVICE_SWITCH),
-                        LPARAM(0),
-                    );
-                }
+            if !first && let Some(name) = device.as_ref().ok().and_then(device_name) {
+                *DEVICE_CHANGED.lock().unwrap() = Some(name);
+                let _ = PostMessageW(
+                    Some(HWND(TARGET.load(Ordering::Relaxed) as _)),
+                    MSG.load(Ordering::Relaxed),
+                    WPARAM(DEVICE_SWITCH),
+                    LPARAM(0),
+                );
             }
             if first {
                 log!("audio: output is {:?}", device.as_ref().ok().and_then(device_name));

@@ -1080,10 +1080,10 @@ impl App {
                 self.dirty = true;
             }
             Ev::AudioDevice => {
-                if let Some(name) = audio::take_device_change() {
-                    if self.s.volume_hud {
-                        self.show_transient(Transient::AudioDevice(name));
-                    }
+                if let Some(name) = audio::take_device_change()
+                    && self.s.volume_hud
+                {
+                    self.show_transient(Transient::AudioDevice(name));
                 }
             }
             Ev::Update => {
