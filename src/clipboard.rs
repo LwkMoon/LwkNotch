@@ -218,20 +218,7 @@ impl Clipboard {
             ClipData::Image { png, .. } => self.wic.as_ref().and_then(|wic| decode_png(wic, png)).map(|(w, h, px)| (CF_DIB, bgra_to_dib(w, h, &px))),
         };
         let Some((format, bytes)) = payload else { return false };
-        let Some(_guard) = ClipGuard::open(owner) else { return false };
-        unsafe {
-            if EmptyClipboard().is_err() {
-                return false;
-            }
-            let Ok(mem) = GlobalAlloc(GMEM_MOVEABLE, bytes.len()) else { return false };
-            let p = GlobalLock(mem);
-            if p.is_null() {
-                return false;
-            }
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), p as *mut u8, bytes.len());
-            let _ = GlobalUnlock(mem);
-            SetClipboardData(format, Some(HANDLE(mem.0))).is_ok()
-        }
+        set_data(owner, format, &bytes)
     }
 
     pub fn toggle_pin(&mut self, index: usize) {
@@ -262,6 +249,35 @@ impl Clipboard {
         self.items.retain(|c| c.pinned);
         self.version += 1;
     }
+}
+
+/// Replace the clipboard contents with one format.
+fn set_data(owner: HWND, format: u32, bytes: &[u8]) -> bool {
+    let Some(_guard) = ClipGuard::open(owner) else { return false };
+    unsafe {
+        if EmptyClipboard().is_err() {
+            return false;
+        }
+        let Ok(mem) = GlobalAlloc(GMEM_MOVEABLE, bytes.len()) else { return false };
+        let p = GlobalLock(mem);
+        if p.is_null() {
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), p as *mut u8, bytes.len());
+        let _ = GlobalUnlock(mem);
+        SetClipboardData(format, Some(HANDLE(mem.0))).is_ok()
+    }
+}
+
+/// Put a top-down BGRA image on the clipboard.
+pub fn set_image(owner: HWND, w: u32, h: u32, px: &[u8]) -> bool {
+    set_data(owner, CF_DIB, &bgra_to_dib(w, h, px))
+}
+
+/// Encode top-down BGRA as PNG.
+pub fn encode_png_bgra(w: u32, h: u32, px: &[u8]) -> Option<Vec<u8>> {
+    let wic: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()? };
+    encode_png(&wic, w, h, px)
 }
 
 /// Current clipboard text, if any (for pasting into our own fields).

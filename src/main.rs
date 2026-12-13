@@ -10,6 +10,8 @@ mod app;
 mod audio;
 mod bluetooth;
 mod clipboard;
+#[allow(dead_code)] // wired into the notch in the next step
+mod downloads;
 mod autostart;
 mod coverage;
 mod gfx;
@@ -22,8 +24,12 @@ mod power;
 mod privacy;
 mod settings;
 mod shape;
+#[allow(dead_code)]
+mod snip;
 mod tray;
 mod usage;
+#[allow(dead_code)]
+mod wifi;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};

@@ -18,6 +18,19 @@ const IS_CONNECTED: &str = "System.Devices.Aep.IsConnected";
 /// (device name, connected) events waiting for the UI.
 static EVENTS: Mutex<VecDeque<(String, bool)>> = Mutex::new(VecDeque::new());
 
+/// Names of currently connected devices.
+static CONNECTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn connected_devices() -> Vec<String> {
+    CONNECTED.lock().unwrap().clone()
+}
+
+fn publish(devices: &HashMap<String, (String, bool)>) {
+    let mut names: Vec<String> = devices.values().filter(|d| d.1 && !d.0.is_empty()).map(|d| d.0.clone()).collect();
+    names.sort();
+    *CONNECTED.lock().unwrap() = names;
+}
+
 pub fn take_events() -> Vec<(String, bool)> {
     EVENTS.lock().unwrap().drain(..).collect()
 }
@@ -61,7 +74,9 @@ pub fn start(hwnd: HWND, msg: u32) {
                 let id = info.Id().map(|h| h.to_string()).unwrap_or_default();
                 let name = info.Name().map(|h| h.to_string()).unwrap_or_default();
                 let conn = info.Properties().ok().and_then(|p| connected(&p)).unwrap_or(false);
-                s.lock().unwrap().devices.insert(id, (name, conn));
+                let mut st = s.lock().unwrap();
+                st.devices.insert(id, (name, conn));
+                publish(&st.devices);
             }
             Ok(())
         }));
@@ -73,14 +88,19 @@ pub fn start(hwnd: HWND, msg: u32) {
                 let Some(conn) = upd.Properties().ok().and_then(|p| connected(&p)) else { return Ok(()) };
                 let mut st = s.lock().unwrap();
                 let ready = st.ready;
-                if let Some((name, was)) = st.devices.get_mut(&id) {
-                    if *was != conn {
-                        log!("bluetooth: {} connected={}", name, conn);
+                let changed = match st.devices.get_mut(&id) {
+                    Some((name, was)) if *was != conn => {
                         *was = conn;
-                        if ready && !name.is_empty() {
-                            EVENTS.lock().unwrap().push_back((name.clone(), conn));
-                            notify();
-                        }
+                        Some(name.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(name) = changed {
+                    log!("bluetooth: {} connected={}", name, conn);
+                    publish(&st.devices);
+                    if ready && !name.is_empty() {
+                        EVENTS.lock().unwrap().push_back((name, conn));
+                        notify();
                     }
                 }
             }

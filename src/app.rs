@@ -24,6 +24,9 @@ use crate::coverage::{self, PxRect};
 use crate::gfx::{Align, Color, Frame, Gfx, Rect, Weight};
 use crate::media::{self, Media, MediaInfo};
 use crate::settings::{self, Settings, Style};
+mod edit;
+use edit::{Edit, Field};
+
 use crate::agent::{self, Alert, AlertKind};
 use crate::power::Power;
 use crate::clipboard::{ClipData, Clipboard};
@@ -233,7 +236,7 @@ enum Btn {
     ClipPin(usize),
     ClipDelete(usize),
     ClipClear,
-    GithubEdit,
+    Field(Field),
     GithubRefresh,
     GithubDay(usize),
 }
@@ -369,8 +372,8 @@ pub struct App {
     gh_error: Option<String>,
     gh_loading: bool,
     gh_hover: Option<usize>,
-    /// Username being typed (Some while the field has focus).
-    editing: Option<String>,
+    /// Text field being edited (Some while it has keyboard focus).
+    editing: Option<Edit>,
     edit_prev_fg: isize,
 }
 
@@ -614,71 +617,6 @@ impl App {
             }
             _ => {}
         }
-    }
-
-    fn start_edit(&mut self) {
-        if self.editing.is_some() {
-            return;
-        }
-        self.editing = Some(self.s.github_username.clone());
-        EDITING.with(|e| e.set(true));
-        unsafe {
-            self.edit_prev_fg = GetForegroundWindow().0 as isize;
-            let ex = GetWindowLongW(self.hwnd, GWL_EXSTYLE) as u32 & !WS_EX_NOACTIVATE.0;
-            SetWindowLongW(self.hwnd, GWL_EXSTYLE, ex as i32);
-            let _ = SetForegroundWindow(self.hwnd);
-            let _ = SetFocus(Some(self.hwnd));
-        }
-        self.dirty = true;
-    }
-
-    fn end_edit(&mut self, commit: bool) {
-        let Some(text) = self.editing.take() else { return };
-        EDITING.with(|e| e.set(false));
-        unsafe {
-            let ex = GetWindowLongW(self.hwnd, GWL_EXSTYLE) as u32 | WS_EX_NOACTIVATE.0;
-            SetWindowLongW(self.hwnd, GWL_EXSTYLE, ex as i32);
-            if self.edit_prev_fg != 0 && GetForegroundWindow() == self.hwnd {
-                let _ = SetForegroundWindow(HWND(self.edit_prev_fg as _));
-            }
-        }
-        if commit {
-            let user = clean_username(&text);
-            if user != self.s.github_username {
-                self.s.github_username = user;
-                settings::save(&self.s);
-                self.gh = None;
-                self.gh_error = None;
-                self.on_tab_shown();
-            }
-        }
-        self.dirty = true;
-    }
-
-    fn on_char(&mut self, c: u16) {
-        let Some(text) = self.editing.as_mut() else { return };
-        match c {
-            8 => {
-                text.pop();
-            }
-            13 => return self.end_edit(true),
-            27 => return self.end_edit(false),
-            22 => {
-                // Ctrl+V
-                if let Some(t) = crate::clipboard::read_text(self.owner) {
-                    text.push_str(&clean_username(&t));
-                }
-            }
-            c if c >= 32 => {
-                if let Some(ch) = char::from_u32(c as u32) {
-                    if (ch.is_ascii_alphanumeric() || ch == '-' || ch == '@' || ch == '/' || ch == '.') && text.len() < 60 {
-                        text.push(ch);
-                    }
-                }
-            }
-            _ => {}
-        }
-        self.dirty = true;
     }
 
     fn peek_allowed(&self) -> bool {
@@ -1156,7 +1094,7 @@ impl App {
             }
             return;
         };
-        if self.editing.is_some() && btn != Btn::GithubEdit {
+        if self.editing.is_some() && !matches!(btn, Btn::Field(_)) {
             self.end_edit(true);
         }
         self.pressed_btn = Some(btn);
@@ -1183,7 +1121,7 @@ impl App {
                 self.clip.clear();
                 self.clip_scroll = 0.0;
             }
-            Btn::GithubEdit => self.start_edit(),
+            Btn::Field(field) => self.start_edit(field),
             Btn::GithubRefresh => {
                 if let Some(c) = &mut self.gh {
                     c.fetched_ms = 0;
@@ -1667,12 +1605,12 @@ impl App {
         let pad = 18.0;
         let top = r.y + 40.0;
         let dim = Color::white(0.45 * a);
-        let editing = self.editing.clone();
+        let editing = self.edit_text(Field::GithubUser).map(str::to_string);
         let user = self.s.github_username.clone();
 
         // Username field (click to edit).
         let field = Rect::new(r.x + pad, top, 170.0, 26.0);
-        let field_hover = self.hovered_btn == Some(Btn::GithubEdit);
+        let field_hover = self.hovered_btn == Some(Btn::Field(Field::GithubUser));
         if editing.is_some() || user.is_empty() || field_hover {
             f.fill_round(field, 8.0, Color::white(if editing.is_some() { 0.12 } else { 0.07 } * a));
         }
@@ -1694,7 +1632,7 @@ impl App {
         } else {
             f.icon(GLYPH_EDIT, Rect::new(field.right() - 24.0, field.y, 20.0, field.h), 10.0, dim);
         }
-        self.buttons.push((field, Btn::GithubEdit));
+        self.buttons.push((field, Btn::Field(Field::GithubUser)));
 
         if user.is_empty() {
             f.text("Shows your contribution graph. No login needed.", Rect::new(r.x, top + 60.0, r.w, 20.0), 12.0, Weight::Regular, Align::Center, dim);
