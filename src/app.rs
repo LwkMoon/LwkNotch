@@ -499,6 +499,8 @@ pub struct App {
     weather: Option<crate::weather::Weather>,
     weather_loading: bool,
     weather_error: Option<String>,
+    /// settings.json as last loaded (to ignore unrelated folder changes).
+    settings_text: String,
 }
 
 impl App {
@@ -618,6 +620,7 @@ impl App {
                 weather: crate::weather::load_cache(),
                 weather_loading: false,
                 weather_error: None,
+                settings_text: std::fs::read_to_string(settings::path()).unwrap_or_default(),
             };
             // First run: say hello and explain how to open it.
             let marker = crate::settings::dir().join("welcomed");
@@ -1446,6 +1449,13 @@ impl App {
     }
 
     fn reload_settings(&mut self) {
+        // The folder watcher also fires for pins, the shelf, notes and caches:
+        // only reload when settings.json itself changed.
+        let text = std::fs::read_to_string(settings::path()).unwrap_or_default();
+        if text == self.settings_text {
+            return;
+        }
+        self.settings_text = text;
         let (s, err) = settings::load();
         self.settings_error = err;
         if self.settings_error.is_none() {
