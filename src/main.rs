@@ -12,6 +12,7 @@ mod bluetooth;
 mod calendar;
 mod clipboard;
 mod downloads;
+mod dragdrop;
 mod autostart;
 mod coverage;
 mod gfx;
@@ -31,7 +32,6 @@ mod usage;
 mod wifi;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::core::w;
@@ -65,7 +65,8 @@ fn main() {
             return;
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // OLE (not just COM): needed for drag and drop.
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
     if let Err(e) = app::run() {
         let msg = windows::core::HSTRING::from(format!("LWK Notch failed to start:\n{e}"));

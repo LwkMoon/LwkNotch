@@ -19,6 +19,11 @@ fn icon_id(path: &str) -> u64 {
 }
 
 impl App {
+    /// Shell icon for any file, cached.
+    pub(super) fn file_icon(&mut self, path: &str) -> Option<Arc<Image>> {
+        self.launcher_icon(path)
+    }
+
     fn launcher_icon(&mut self, path: &str) -> Option<Arc<Image>> {
         if !self.launch_icons.contains_key(path) {
             let img = shell::icon(path, 48).map(Arc::new);

@@ -29,6 +29,7 @@ mod edit;
 mod focus;
 mod header;
 mod launch;
+mod shelf;
 mod snip_ui;
 use edit::{Edit, Field};
 use focus::{Mode, Timer};
@@ -59,6 +60,7 @@ const WM_APP_GITHUB: u32 = WM_APP + 11;
 const WM_APP_WIFI: u32 = WM_APP + 12;
 const WM_APP_DOWNLOADS: u32 = WM_APP + 13;
 const WM_APP_CALENDAR: u32 = WM_APP + 14;
+const WM_APP_DRAG: u32 = WM_APP + 15;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
@@ -106,6 +108,8 @@ enum Ev {
     Hotkey(usize),
     Downloads,
     Calendar,
+    Drag(usize),
+    MouseDown(i32, i32),
     SnipDown(i32, i32),
     SnipMove(i32, i32),
     SnipUp(i32, i32),
@@ -147,6 +151,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_HOTKEY => push(Ev::Hotkey(wp.0)),
             WM_APP_DOWNLOADS => push(Ev::Downloads),
             WM_APP_CALENDAR => push(Ev::Calendar),
+            WM_APP_DRAG => push(Ev::Drag(wp.0)),
+            WM_LBUTTONDOWN => push(Ev::MouseDown(lo(lp), hi(lp))),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
             WM_LBUTTONUP => push(Ev::Click(lo(lp), hi(lp))),
@@ -279,6 +285,10 @@ enum Btn {
     TimerReset,
     TimerMode(bool),
     TimerAdjust(i32),
+    ShelfItem(usize),
+    ShelfReveal(usize),
+    ShelfRemove(usize),
+    ShelfClear,
     SnipSave,
     SnipCopy,
     SnipShow,
@@ -432,6 +442,11 @@ pub struct App {
     timer: Option<Timer>,
     pomodoros: u32,
     note: String,
+    shelf: Vec<String>,
+    shelf_scroll: f32,
+    /// Item pressed with the mouse (might become a drag): index, x, y.
+    shelf_press: Option<(usize, i32, i32)>,
+    drop_hover: bool,
 }
 
 impl App {
@@ -551,7 +566,12 @@ impl App {
                 timer: None,
                 pomodoros: 0,
                 note: focus::load_note(),
+                shelf: shelf::load_shelf(),
+                shelf_scroll: 0.0,
+                shelf_press: None,
+                drop_hover: false,
             };
+            crate::dragdrop::register(hwnd, WM_APP_DRAG);
             if app.s.downloads {
                 downloads::start(hwnd, WM_APP_DOWNLOADS);
             }
@@ -915,6 +935,14 @@ impl App {
                 self.dirty = true;
             }
             Ev::Timer(T_TIMER) => self.on_timer_tick(),
+            Ev::Drag(kind) => self.on_drag(kind),
+            Ev::MouseDown(x, y) => {
+                let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
+                self.shelf_press = match self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1) {
+                    Some(Btn::ShelfItem(i)) => Some((i, x, y)),
+                    _ => None,
+                };
+            }
             Ev::Timer(T_FLASH) => {
                 self.kill_timer(T_FLASH);
                 self.clip_flash = None;
@@ -944,6 +972,9 @@ impl App {
             Ev::Wheel(delta) => {
                 if self.expanded && self.tab == Tab::Clipboard {
                     self.clip_scroll -= delta as f32 / 120.0 * CLIP_ROW;
+                    self.dirty = true;
+                } else if self.expanded && self.tab == Tab::Shelf {
+                    self.shelf_scroll -= delta as f32 / 120.0 * CLIP_ROW;
                     self.dirty = true;
                 }
             }
@@ -1203,6 +1234,16 @@ impl App {
             self.set_timer(T_HOVER, self.s.hover_expand_delay_ms);
         }
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
+        // A pressed shelf item that moves a few pixels becomes a drag.
+        if let Some((i, px, py)) = self.shelf_press {
+            let held = unsafe { GetKeyState(VK_LBUTTON.0 as i32) } < 0;
+            if !held {
+                self.shelf_press = None;
+            } else if (x - px).abs() + (y - py).abs() > 6 {
+                self.shelf_drag_out(i);
+                return;
+            }
+        }
         let hb = self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1);
         let day = if let Some(Btn::GithubDay(i)) = hb { Some(i) } else { None };
         if day != self.gh_hover {
@@ -1298,6 +1339,19 @@ impl App {
             Btn::TimerReset => self.timer_reset(),
             Btn::TimerMode(brk) => self.timer_mode(if brk { Mode::Break } else { Mode::Focus }),
             Btn::TimerAdjust(d) => self.timer_adjust(d),
+            Btn::ShelfItem(i) => {
+                self.shelf_press = None;
+                if let Some(p) = self.shelf.get(i).cloned() {
+                    crate::shell::open(&p);
+                }
+            }
+            Btn::ShelfReveal(i) => {
+                if let Some(p) = self.shelf.get(i).cloned() {
+                    crate::snip::show_in_folder(std::path::Path::new(&p));
+                }
+            }
+            Btn::ShelfRemove(i) => self.shelf_remove(i),
+            Btn::ShelfClear => self.shelf_clear(),
             Btn::SnipSave | Btn::SnipCopy | Btn::SnipShow => {}
             Btn::ClipItem(i) => {
                 if self.clip.copy(i, self.owner) {
@@ -1595,7 +1649,7 @@ impl App {
             Tab::Github => self.draw_github(f, r, a),
             Tab::Calendar => self.draw_calendar(f, r, a),
             Tab::Focus => self.draw_focus(f, r, a),
-            Tab::Shelf => {}
+            Tab::Shelf => self.draw_shelf(f, r, a),
         }
     }
 
