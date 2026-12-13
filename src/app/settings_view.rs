@@ -32,8 +32,18 @@ pub(super) enum Opt {
 const ROW: f32 = 30.0;
 const HEADER: f32 = 26.0;
 
+/// Settings with a few values, cycled by clicking.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Choice {
+    Size,
+    Monitor,
+}
+
+const SIZES: [(f32, &str); 4] = [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Larger")];
+
 enum Line {
     Header(&'static str),
+    Pick(Choice, &'static str),
     Toggle(Opt, &'static str),
     Text(Field, &'static str),
 }
@@ -41,6 +51,8 @@ enum Line {
 const LINES: &[Line] = &[
     Line::Header("General"),
     Line::Toggle(Opt::StartWithWindows, "Start with Windows"),
+    Line::Pick(Choice::Size, "Size"),
+    Line::Pick(Choice::Monitor, "Show on monitor"),
     Line::Toggle(Opt::AutoHide, "Hide when a window covers the notch"),
     Line::Toggle(Opt::PeekInGames, "Allow peeking in full-screen games"),
     Line::Toggle(Opt::Glass, "Glass look (off = solid black)"),
@@ -147,10 +159,45 @@ impl App {
         self.update_targets();
     }
 
+    fn choice_label(&self, c: Choice) -> String {
+        match c {
+            Choice::Size => {
+                let i = SIZES.iter().position(|s| (s.0 - self.s.ui_scale).abs() < 0.01).unwrap_or(1);
+                SIZES[i].1.to_string()
+            }
+            Choice::Monitor => {
+                if self.s.monitor == 0 {
+                    "1 (main)".to_string()
+                } else {
+                    format!("{}", self.s.monitor + 1)
+                }
+            }
+        }
+    }
+
+    pub(super) fn cycle_choice(&mut self, c: Choice) {
+        match c {
+            Choice::Size => {
+                let i = SIZES.iter().position(|s| (s.0 - self.s.ui_scale).abs() < 0.01).unwrap_or(1);
+                self.s.ui_scale = SIZES[(i + 1) % SIZES.len()].0;
+            }
+            Choice::Monitor => self.s.monitor = (self.s.monitor + 1) % monitor_count(),
+        }
+        settings::save(&self.s);
+        self.layout_window();
+        self.check_cover();
+        self.update_targets();
+    }
+
     pub(super) fn draw_settings(&mut self, f: &mut Frame, r: Rect, a: f32) {
         let pad = 16.0;
         let list = Rect::new(r.x + pad, r.y + 38.0, r.w - pad * 2.0, r.h - 38.0 - 34.0);
-        let total: f32 = LINES.iter().map(|l| if matches!(l, Line::Header(_)) { HEADER } else { ROW }).sum();
+        let single = monitor_count() < 2;
+        let total: f32 = LINES
+            .iter()
+            .filter(|l| !(single && matches!(l, Line::Pick(Choice::Monitor, _))))
+            .map(|l| if matches!(l, Line::Header(_)) { HEADER } else { ROW })
+            .sum();
         self.settings_scroll = self.settings_scroll.clamp(0.0, (total - list.h).max(0.0));
         f.push_clip(list);
         let mut y = list.y - self.settings_scroll;
@@ -168,6 +215,42 @@ impl App {
                         );
                     }
                     y += HEADER;
+                }
+                Line::Pick(choice, label) => {
+                    // Only offer the monitor choice when there's more than one.
+                    if *choice == Choice::Monitor && monitor_count() < 2 {
+                        continue;
+                    }
+                    let row = Rect::new(list.x, y, list.w, ROW);
+                    if y + ROW > list.y && y < list.bottom() {
+                        let btn = Btn::Choice(*choice);
+                        if self.hovered_btn == Some(btn) {
+                            f.fill_round(row, 8.0, Color::white(0.06 * a));
+                        }
+                        f.text(
+                            label,
+                            Rect::new(row.x + 8.0, row.y, row.w - 140.0, row.h),
+                            12.0,
+                            Weight::Regular,
+                            Align::Left,
+                            Color::white(0.88 * a),
+                        );
+                        let value = self.choice_label(*choice);
+                        let vw = f.measure(&value, 11.5, Weight::Semibold) + 30.0;
+                        let pill = Rect::new(row.right() - 10.0 - vw, row.cy() - 11.0, vw, 22.0);
+                        f.fill_round(pill, 11.0, Color::white(0.12 * a));
+                        f.text(
+                            &value,
+                            Rect::new(pill.x, pill.y, pill.w - 14.0, pill.h),
+                            11.5,
+                            Weight::Semibold,
+                            Align::Center,
+                            Color::white(0.9 * a),
+                        );
+                        f.icon('\u{E76C}', Rect::new(pill.right() - 18.0, pill.y, 12.0, pill.h), 8.0, Color::white(0.6 * a));
+                        self.buttons.push((row, btn));
+                    }
+                    y += ROW;
                 }
                 Line::Text(field, label) => {
                     let row = Rect::new(list.x, y, list.w, ROW);

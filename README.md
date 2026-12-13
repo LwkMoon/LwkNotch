@@ -136,6 +136,7 @@ Highlights:
 | `style` | `"glass"` | `"glass"` (dark translucent) or `"solid"` (black) |
 | `glass_tint` | `0.86` | Darkness of the glass, 0–1 |
 | `accent_color` | `"#D97757"` | Highlight color (today, timer, buttons) |
+| `ui_scale` | `1.0` | Overall size (Small 0.9 · Normal 1.0 · Large 1.15 · Larger 1.3) |
 | `monitor` | `0` | 0 = primary, 1.. = other monitors |
 | `collapsed_width` / `expanded_width` | `190` / `440` | Sizes in DIPs |
 | `auto_hide` | `true` | Hide when a window covers the notch |

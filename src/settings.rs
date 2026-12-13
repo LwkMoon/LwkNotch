@@ -121,6 +121,8 @@ pub struct Settings {
     pub event_reminder_minutes: u32,
     /// Global shortcut that opens the Clipboard tab ("" = none).
     pub clipboard_hotkey: String,
+    /// Overall size of the notch (1.0 = normal).
+    pub ui_scale: f32,
 }
 
 impl Default for Settings {
@@ -175,6 +177,7 @@ impl Default for Settings {
             check_updates: false,
             event_reminder_minutes: 5,
             clipboard_hotkey: "Alt+Shift+V".into(),
+            ui_scale: 1.0,
         }
     }
 }
@@ -197,6 +200,7 @@ impl Settings {
         self.low_battery_percent = self.low_battery_percent.clamp(1, 99);
         self.agent_alert_duration_ms = self.agent_alert_duration_ms.clamp(1000, 60000);
         self.focus_minutes = self.focus_minutes.clamp(1, 240);
+        self.ui_scale = if self.ui_scale.is_finite() { self.ui_scale.clamp(0.7, 1.6) } else { 1.0 };
         self.break_minutes = self.break_minutes.clamp(1, 120);
         self
     }

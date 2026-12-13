@@ -333,6 +333,7 @@ enum Btn {
     ShelfRemove(usize),
     ShelfClear,
     Opt(Opt),
+    Choice(settings_view::Choice),
     OpenSettingsFile,
     SnipSave,
     SnipCopy,
@@ -374,6 +375,11 @@ const CLIP_ROW: f32 = 34.0;
 struct Monitor {
     rect: RECT,
     scale: f32,
+}
+
+/// How many monitors are connected.
+fn monitor_count() -> usize {
+    unsafe { GetSystemMetrics(SM_CMONITORS).max(1) as usize }
 }
 
 fn pick_monitor(index: usize) -> Monitor {
@@ -698,6 +704,8 @@ impl App {
     /// Size and place the window at the top-center of the chosen monitor.
     fn layout_window(&mut self) {
         self.mon = pick_monitor(self.s.monitor);
+        // The size setting simply scales everything, like a DPI change.
+        self.mon.scale *= self.s.ui_scale;
         let sc = self.mon.scale;
         self.win_w =
             self.s.expanded_width.max(self.s.collapsed_width + self.s.collapsed_height * 2.4).max(MIN_EXPANDED_W) + self.ear() * 2.0 + 8.0;
@@ -1438,6 +1446,7 @@ impl App {
                 }
             }
             Btn::Opt(o) => self.toggle_opt(o),
+            Btn::Choice(c) => self.cycle_choice(c),
             Btn::OpenSettingsFile => open_settings_file(),
             Btn::Agent => self.open_alert(),
             Btn::Tab(t) => self.select_tab(t),
