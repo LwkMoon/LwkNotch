@@ -1,0 +1,164 @@
+//! User settings, stored as JSON in `%APPDATA%\LwkNotch\settings.json`.
+//! The file is watched and re-read whenever it is saved.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Style {
+    /// Blurred, transparent, dark glass.
+    Glass,
+    /// Solid black. Cheapest to draw.
+    Solid,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// "glass" or "solid".
+    pub style: Style,
+    /// How dark the glass tint is (0.0 = clear, 1.0 = black).
+    pub glass_tint: f32,
+    /// Draw the small concave "ears" where the notch meets the screen edge.
+    pub ears: bool,
+
+    /// 0 = primary monitor, 1.. = other monitors in system order.
+    pub monitor: usize,
+
+    /// Sizes in device-independent pixels (100% scale).
+    pub collapsed_width: f32,
+    pub collapsed_height: f32,
+    pub expanded_width: f32,
+    pub expanded_height: f32,
+
+    /// Hide the notch when a window covers it.
+    pub auto_hide: bool,
+    /// How long the cursor must rest on the top pixel before the notch peeks.
+    pub peek_dwell_ms: u32,
+    /// Width of the top-edge trigger zone, centered on the notch.
+    pub peek_zone_width: f32,
+    /// Allow peeking while an exclusive full-screen game or presentation runs.
+    pub peek_in_games: bool,
+    /// Delay before a peeked notch slides away after the cursor leaves it.
+    pub hide_delay_ms: u32,
+
+    /// Hover time before the collapsed notch expands.
+    pub hover_expand_delay_ms: u32,
+    /// Delay before the expanded notch collapses after the cursor leaves it.
+    pub collapse_delay_ms: u32,
+
+    /// Animation speed multiplier (1.0 = default, 2.0 = twice as fast).
+    pub animation_speed: f32,
+
+    /// Small animated sound-wave next to the notch while music plays.
+    pub show_visualizer: bool,
+
+    /// Process names (e.g. "Rainmeter.exe") whose windows never hide the notch.
+    pub ignored_apps: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            style: Style::Glass,
+            glass_tint: 0.86,
+            ears: true,
+            monitor: 0,
+            collapsed_width: 190.0,
+            collapsed_height: 32.0,
+            expanded_width: 440.0,
+            expanded_height: 176.0,
+            auto_hide: true,
+            peek_dwell_ms: 250,
+            peek_zone_width: 300.0,
+            peek_in_games: false,
+            hide_delay_ms: 450,
+            hover_expand_delay_ms: 120,
+            collapse_delay_ms: 350,
+            animation_speed: 1.0,
+            show_visualizer: true,
+            ignored_apps: vec![],
+        }
+    }
+}
+
+impl Settings {
+    /// Clamp values so a typo in the file can't break the app.
+    fn sanitize(mut self) -> Self {
+        self.glass_tint = self.glass_tint.clamp(0.0, 1.0);
+        self.collapsed_width = self.collapsed_width.clamp(80.0, 600.0);
+        self.collapsed_height = self.collapsed_height.clamp(20.0, 80.0);
+        self.expanded_width = self.expanded_width.clamp(360.0, 900.0);
+        self.expanded_height = self.expanded_height.clamp(140.0, 500.0);
+        self.peek_dwell_ms = self.peek_dwell_ms.clamp(0, 3000);
+        self.peek_zone_width = self.peek_zone_width.clamp(40.0, 4000.0);
+        self.hide_delay_ms = self.hide_delay_ms.clamp(0, 5000);
+        self.hover_expand_delay_ms = self.hover_expand_delay_ms.clamp(0, 3000);
+        self.collapse_delay_ms = self.collapse_delay_ms.clamp(0, 5000);
+        self.animation_speed = self.animation_speed.clamp(0.25, 4.0);
+        self
+    }
+}
+
+pub fn dir() -> PathBuf {
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    base.join("LwkNotch")
+}
+
+pub fn path() -> PathBuf {
+    dir().join("settings.json")
+}
+
+/// Load settings, writing a default file on first run.
+/// Returns an error message if the file exists but can't be parsed.
+pub fn load() -> (Settings, Option<String>) {
+    let p = path();
+    match std::fs::read_to_string(&p) {
+        Ok(text) => match serde_json::from_str::<Settings>(&text) {
+            Ok(s) => (s.sanitize(), None),
+            Err(e) => (Settings::default(), Some(format!("settings.json: {e}"))),
+        },
+        Err(_) => {
+            let s = Settings::default();
+            save(&s);
+            (s, None)
+        }
+    }
+}
+
+pub fn save(s: &Settings) {
+    let _ = std::fs::create_dir_all(dir());
+    if let Ok(text) = serde_json::to_string_pretty(s) {
+        let _ = std::fs::write(path(), text);
+    }
+}
+
+/// Spawn a thread that posts `msg` to `hwnd` whenever the settings folder changes.
+pub fn watch(hwnd: isize, msg: u32) {
+    use windows::Win32::Foundation::*;
+    use windows::Win32::Storage::FileSystem::*;
+    use windows::Win32::System::Threading::*;
+    use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+    use windows::core::HSTRING;
+
+    let d = dir();
+    let _ = std::fs::create_dir_all(&d);
+    std::thread::spawn(move || unsafe {
+        let Ok(h) = FindFirstChangeNotificationW(&HSTRING::from(d.as_os_str()), false, FILE_NOTIFY_CHANGE_LAST_WRITE)
+        else {
+            return;
+        };
+        loop {
+            if WaitForSingleObject(h, INFINITE) != WAIT_OBJECT_0 {
+                break;
+            }
+            // Editors often write in several steps; let them finish.
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let _ = PostMessageW(Some(HWND(hwnd as _)), msg, WPARAM(0), LPARAM(0));
+            if FindNextChangeNotification(h).is_err() {
+                break;
+            }
+        }
+    });
+}
