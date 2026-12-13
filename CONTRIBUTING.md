@@ -20,7 +20,7 @@ src/
   app/             views and features that extend `App`
     header.rs      tab bar and status icons
     tabs.rs        Home, Claude usage, Clipboard, GitHub
-    calendar_view.rs, focus.rs, shelf.rs, launch.rs, settings_view.rs
+    calendar_view.rs, focus.rs, shelf.rs, launch.rs, settings_view.rs, sound_view.rs
     popups.rs      pop-ups (HUDs, alerts) and when they show
     collapsed.rs   the small notch's live activities
     snip_ui.rs     Quick Snip overlay and preview
@@ -35,7 +35,9 @@ src/
   osd.rs           hiding Windows' volume pop-up + crash-safe watchdog
   agent.rs         Claude Code hook + alert delivery (WM_COPYDATA)
   usage.rs         Claude Code usage from local transcripts
-  clipboard.rs, dragdrop.rs, shell.rs, snip.rs, http.rs, github.rs, calendar.rs
+  mixer.rs         per-app volume (audio sessions)
+  clipboard.rs, dragdrop.rs, shell.rs, snip.rs, http.rs, github.rs, calendar.rs,
+  weather.rs, updates.rs
   settings.rs      settings.json (watched and live-reloaded)
 ```
 
