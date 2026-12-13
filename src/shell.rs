@@ -95,9 +95,10 @@ pub fn pick_files(owner: HWND, title: &str, filters: &[(&str, &str)], start_dir:
             let _ = dialog.SetOptions(o);
         }
         if let Some(dir) = start_dir
-            && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(dir), None) {
-                let _ = dialog.SetFolder(&item);
-            }
+            && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(dir), None)
+        {
+            let _ = dialog.SetFolder(&item);
+        }
         if dialog.Show(Some(owner)).is_err() {
             return out; // cancelled
         }
@@ -105,12 +106,13 @@ pub fn pick_files(owner: HWND, title: &str, filters: &[(&str, &str)], start_dir:
         let n = items.GetCount().unwrap_or(0);
         for i in 0..n {
             if let Ok(item) = items.GetItemAt(i)
-                && let Ok(p) = item.GetDisplayName(SIGDN_FILESYSPATH) {
-                    if let Ok(s) = p.to_string() {
-                        out.push(s);
-                    }
-                    CoTaskMemFree(Some(p.0 as _));
+                && let Ok(p) = item.GetDisplayName(SIGDN_FILESYSPATH)
+            {
+                if let Ok(s) = p.to_string() {
+                    out.push(s);
                 }
+                CoTaskMemFree(Some(p.0 as _));
+            }
         }
     }
     out

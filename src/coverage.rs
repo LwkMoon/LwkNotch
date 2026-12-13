@@ -159,9 +159,10 @@ unsafe fn counts_as_cover(hwnd: HWND, scan: &Scan) -> bool {
         }
         if !scan.ignored.is_empty()
             && let Some(name) = process_name(pid)
-                && scan.ignored.iter().any(|i| i.eq_ignore_ascii_case(&name)) {
-                    return false;
-                }
+            && scan.ignored.iter().any(|i| i.eq_ignore_ascii_case(&name))
+        {
+            return false;
+        }
         true
     }
 }

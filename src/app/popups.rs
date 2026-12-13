@@ -11,9 +11,10 @@ impl App {
         }
         if self.fullscreen {
             if t.waits_for_fullscreen()
-                && let Transient::Agent(a) = t {
-                    self.deferred_alert = Some(a);
-                }
+                && let Transient::Agent(a) = t
+            {
+                self.deferred_alert = Some(a);
+            }
             return;
         }
         self.expanded = false;
@@ -90,15 +91,16 @@ impl App {
     /// Bring the window Claude Code runs in to the front.
     pub(super) fn open_alert(&mut self) {
         if let Some(a) = self.pending_alert.take()
-            && a.hwnd != 0 {
-                let h = HWND(a.hwnd as _);
-                unsafe {
-                    if IsIconic(h).as_bool() {
-                        let _ = ShowWindow(h, SW_RESTORE);
-                    }
-                    let _ = SetForegroundWindow(h);
+            && a.hwnd != 0
+        {
+            let h = HWND(a.hwnd as _);
+            unsafe {
+                if IsIconic(h).as_bool() {
+                    let _ = ShowWindow(h, SW_RESTORE);
                 }
+                let _ = SetForegroundWindow(h);
             }
+        }
         if matches!(self.transient, Some(Transient::Agent(_))) {
             self.kill_timer(T_TRANSIENT);
             self.transient = None;

@@ -340,16 +340,17 @@ fn pick_font(dwrite: &IDWriteFactory, names: &[&str]) -> HSTRING {
     unsafe {
         let mut coll: Option<IDWriteFontCollection> = None;
         if dwrite.GetSystemFontCollection(&mut coll, false).is_ok()
-            && let Some(coll) = coll {
-                for n in names {
-                    let mut idx = 0u32;
-                    let mut exists = BOOL(0);
-                    let h = HSTRING::from(*n);
-                    if coll.FindFamilyName(&h, &mut idx, &mut exists).is_ok() && exists.as_bool() {
-                        return h;
-                    }
+            && let Some(coll) = coll
+        {
+            for n in names {
+                let mut idx = 0u32;
+                let mut exists = BOOL(0);
+                let h = HSTRING::from(*n);
+                if coll.FindFamilyName(&h, &mut idx, &mut exists).is_ok() && exists.as_bool() {
+                    return h;
                 }
             }
+        }
     }
     HSTRING::from(*names.last().unwrap())
 }

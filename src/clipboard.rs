@@ -82,11 +82,12 @@ impl Clipboard {
             version: 0,
         };
         if let Ok(text) = std::fs::read_to_string(pins_path())
-            && let Ok(pins) = serde_json::from_str::<PinFile>(&text) {
-                for t in pins.text.into_iter().rev() {
-                    c.insert_text(t, true, 0);
-                }
+            && let Ok(pins) = serde_json::from_str::<PinFile>(&text)
+        {
+            for t in pins.text.into_iter().rev() {
+                c.insert_text(t, true, 0);
             }
+        }
         c
     }
 
@@ -154,9 +155,11 @@ impl Clipboard {
             }
             if IsClipboardFormatAvailable(self.fmt_can_include).is_ok()
                 && let Some(bytes) = read_global(self.fmt_can_include)
-                    && bytes.len() >= 4 && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == 0 {
-                        return false;
-                    }
+                && bytes.len() >= 4
+                && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == 0
+            {
+                return false;
+            }
         }
         // Copy the raw data out and release the clipboard right away;
         // decoding and compressing happen after, without blocking other apps.
@@ -175,7 +178,8 @@ impl Clipboard {
         let now = crate::usage::now_ms();
         match raw {
             Some(Raw::Text(bytes)) => {
-                let wide: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                let wide: Vec<u16> =
+                    bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                 let mut text = String::from_utf16_lossy(&wide);
                 if text.trim().is_empty() {
                     return false;

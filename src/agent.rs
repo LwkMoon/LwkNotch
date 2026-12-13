@@ -75,7 +75,15 @@ fn send(alert: &Alert) {
             return;
         };
         let cds = COPYDATASTRUCT { dwData: COPYDATA_ID, cbData: data.len() as u32, lpData: data.as_ptr() as *mut _ };
-        let r = SendMessageTimeoutW(target, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, None);
+        let r = SendMessageTimeoutW(
+            target,
+            WM_COPYDATA,
+            WPARAM(0),
+            LPARAM(&cds as *const _ as isize),
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            2000,
+            None,
+        );
         log!("hook: sent {:?} -> {}", alert.kind, r.0);
     }
 }

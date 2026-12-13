@@ -746,9 +746,10 @@ impl App {
                 let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE as i32, mods | MOD_NOREPEAT, vk);
             }
             if self.s.snip_enabled
-                && let Some((mods, vk)) = parse_hotkey(&self.s.snip_hotkey) {
-                    let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32, mods | MOD_NOREPEAT, vk);
-                }
+                && let Some((mods, vk)) = parse_hotkey(&self.s.snip_hotkey)
+            {
+                let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32, mods | MOD_NOREPEAT, vk);
+            }
         }
     }
 
@@ -889,10 +890,12 @@ impl App {
             Ev::Timer(T_COVER) => {
                 self.kill_timer(T_COVER);
                 if let Some(a) = &self.pending_alert
-                    && a.hwnd != 0 && unsafe { GetForegroundWindow() }.0 as isize == a.hwnd {
-                        self.pending_alert = None;
-                        self.dirty = true;
-                    }
+                    && a.hwnd != 0
+                    && unsafe { GetForegroundWindow() }.0 as isize == a.hwnd
+                {
+                    self.pending_alert = None;
+                    self.dirty = true;
+                }
                 self.check_cover();
                 self.update_targets();
             }

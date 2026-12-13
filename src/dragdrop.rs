@@ -130,9 +130,10 @@ pub fn drag_out(paths: &[String]) -> bool {
         let mut pidls = Vec::new();
         for p in paths {
             if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(p.as_str()), None)
-                && let Ok(pidl) = SHGetIDListFromObject(&item) {
-                    pidls.push(pidl as *const _);
-                }
+                && let Ok(pidl) = SHGetIDListFromObject(&item)
+            {
+                pidls.push(pidl as *const _);
+            }
         }
         if pidls.is_empty() {
             return false;

@@ -76,8 +76,12 @@ fn save_cache(c: &Contributions) {
 pub fn fetch(username: String, hwnd: HWND, msg: u32) {
     let target = hwnd.0 as isize;
     std::thread::spawn(move || {
-        let r = if valid_username(&username) { get(&format!("/users/{username}/contributions")) } else { Err("That isn't a valid GitHub username".into()) }
-            .and_then(|html| parse(&username, &html));
+        let r = if valid_username(&username) {
+            get(&format!("/users/{username}/contributions"))
+        } else {
+            Err("That isn't a valid GitHub username".into())
+        }
+        .and_then(|html| parse(&username, &html));
         if let Ok(c) = &r {
             save_cache(c);
         }

@@ -172,21 +172,20 @@ impl Worker {
             let mut info = self.info.lock().unwrap().clone();
             info.has_session = true;
 
-            if want_props
-                && let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
-                    let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
-                    let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
-                    let changed = title != info.title || artist != info.artist || info.art.is_none();
-                    info.title = title;
-                    info.artist = artist;
-                    if changed || want_props {
-                        let art = wic.as_ref().and_then(|w| p.Thumbnail().ok().and_then(|t| decode_art(w, &t).ok()));
-                        art_counter += 1;
-                        info.art_id = art_counter;
-                        info.accent = art.as_ref().map(accent_color);
-                        info.art = art.map(Arc::new);
-                    }
+            if want_props && let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
+                let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
+                let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
+                let changed = title != info.title || artist != info.artist || info.art.is_none();
+                info.title = title;
+                info.artist = artist;
+                if changed || want_props {
+                    let art = wic.as_ref().and_then(|w| p.Thumbnail().ok().and_then(|t| decode_art(w, &t).ok()));
+                    art_counter += 1;
+                    info.art_id = art_counter;
+                    info.accent = art.as_ref().map(accent_color);
+                    info.art = art.map(Arc::new);
                 }
+            }
             if want_playback || want_props {
                 if let Ok(pb) = s.GetPlaybackInfo() {
                     info.playing = pb

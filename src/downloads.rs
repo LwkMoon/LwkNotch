@@ -106,10 +106,11 @@ fn scan(dir: &Path) -> HashMap<String, u64> {
                 continue;
             }
             if let Ok(m) = e.metadata()
-                && m.is_file() {
-                    let size = if is_partial(&name) { live_size(&e.path()).unwrap_or(m.len()) } else { m.len() };
-                    out.insert(name, size);
-                }
+                && m.is_file()
+            {
+                let size = if is_partial(&name) { live_size(&e.path()).unwrap_or(m.len()) } else { m.len() };
+                out.insert(name, size);
+            }
         }
     }
     out

@@ -234,9 +234,10 @@ impl Scanner {
             }
         }
         if let Some(s) = start
-            && now < s + BLOCK_MS {
-                u.window = Some((stat, s + BLOCK_MS - now));
-            }
+            && now < s + BLOCK_MS
+        {
+            u.window = Some((stat, s + BLOCK_MS - now));
+        }
         u
     }
 }
