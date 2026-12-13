@@ -21,11 +21,13 @@ static LOC_HOOK: AtomicIsize = AtomicIsize::new(0);
 pub fn install(hwnd: HWND, msg: u32) {
     TARGET.store(hwnd.0 as isize, Ordering::Relaxed);
     MSG.store(msg, Ordering::Relaxed);
+    // Opening, closing and switching windows all change the foreground window,
+    // so system-wide show/hide/destroy hooks (which fire for every tooltip and
+    // menu in every app) aren't needed.
     let ranges = [
         (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
         (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
         (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
-        (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
         (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
     ];
     for (a, b) in ranges {
