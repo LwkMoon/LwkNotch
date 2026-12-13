@@ -109,6 +109,8 @@ pub struct Settings {
     pub accent_color: String,
     /// Global shortcut to open/close the notch ("" = none).
     pub toggle_hotkey: String,
+    /// Mouse wheel over the small notch changes the volume.
+    pub scroll_volume: bool,
 }
 
 impl Default for Settings {
@@ -157,6 +159,7 @@ impl Default for Settings {
             break_minutes: 5,
             accent_color: "#D97757".into(),
             toggle_hotkey: "Alt+Shift+N".into(),
+            scroll_volume: true,
         }
     }
 }

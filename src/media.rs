@@ -62,6 +62,8 @@ pub enum Cmd {
     Toggle,
     Next,
     Prev,
+    /// Jump to a position, in seconds.
+    Seek(f64),
 }
 
 pub struct Media {
@@ -148,6 +150,15 @@ impl Worker {
                     }
                     Cmd::Props => want_props = true,
                     Cmd::Playback => want_playback = true,
+                    Cmd::Seek(secs) => {
+                        if let Some(b) = &bound {
+                            let start = b.session.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
+                            if let Ok(op) = b.session.TryChangePlaybackPositionAsync(start + (secs * 1e7) as i64) {
+                                let _ = op.join();
+                            }
+                        }
+                        want_playback = true;
+                    }
                     Cmd::Toggle | Cmd::Next | Cmd::Prev => {
                         if let Some(b) = &bound {
                             let op = match c {

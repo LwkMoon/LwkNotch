@@ -68,6 +68,26 @@ impl IMMNotificationClient_Impl for DeviceWatcher_Impl {
     }
 }
 
+/// Change the master volume by `delta` (-1..1). The change notification then
+/// shows the volume pop-up as usual.
+pub fn nudge(delta: f32) {
+    std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return };
+        let Ok(vol) =
+            enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia).and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None))
+        else {
+            return;
+        };
+        if let Ok(v) = vol.GetMasterVolumeLevelScalar() {
+            let _ = vol.SetMasterVolumeLevelScalar((v + delta).clamp(0.0, 1.0), std::ptr::null());
+            if delta > 0.0 && vol.GetMute().is_ok_and(|m| m.as_bool()) {
+                let _ = vol.SetMute(false, std::ptr::null());
+            }
+        }
+    });
+}
+
 pub fn start(hwnd: HWND, msg: u32) {
     TARGET.store(hwnd.0 as isize, Ordering::Relaxed);
     MSG.store(msg, Ordering::Relaxed);

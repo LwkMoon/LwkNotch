@@ -83,8 +83,12 @@ impl App {
             let pos = self.info.position_now();
             let frac = (pos / self.info.duration).clamp(0.0, 1.0) as f32;
             let bar = Rect::new(col_x, bar_y, col_w, 4.0);
-            f.fill_round(bar, 2.0, Color::white(0.15 * a));
-            f.fill_round(Rect::new(bar.x, bar.y, (bar.w * frac).max(4.0), 4.0), 2.0, accent.with_alpha(a));
+            // Click anywhere on the bar to jump there.
+            self.buttons.push((Rect::new(bar.x, bar.y - 6.0, bar.w, bar.h + 12.0), Btn::Seek));
+            let hot = self.hovered_btn == Some(Btn::Seek);
+            let bar = if hot { Rect::new(bar.x, bar.y - 1.0, bar.w, 6.0) } else { bar };
+            f.fill_round(bar, bar.h / 2.0, Color::white(0.15 * a));
+            f.fill_round(Rect::new(bar.x, bar.y, (bar.w * frac).max(4.0), bar.h), bar.h / 2.0, accent.with_alpha(a));
             let tr = Rect::new(col_x, bar_y + 6.0, col_w, 16.0);
             f.text(&fmt_time(pos), tr, 10.5, Weight::Regular, Align::Left, Color::white(0.45 * a));
             f.text(&fmt_time(self.info.duration), tr, 10.5, Weight::Regular, Align::Right, Color::white(0.45 * a));

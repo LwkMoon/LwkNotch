@@ -306,6 +306,7 @@ enum Btn {
     TimerReset,
     TimerMode(bool),
     TimerAdjust(i32),
+    Seek,
     ShelfItem(usize),
     ShelfReveal(usize),
     ShelfRemove(usize),
@@ -476,6 +477,8 @@ pub struct App {
     prev_tab: Tab,
     autostart_cached: bool,
     claude_hooks_cached: bool,
+    /// The wheel was used over the small notch: don't expand on hover until the cursor leaves.
+    wheel_volume: bool,
 }
 
 impl App {
@@ -591,6 +594,7 @@ impl App {
                 prev_tab: Tab::Home,
                 autostart_cached: autostart::is_enabled(),
                 claude_hooks_cached: agent::hooks_installed(),
+                wheel_volume: false,
             };
             crate::dragdrop::register(hwnd, WM_APP_DRAG);
             if app.s.downloads {
@@ -926,6 +930,7 @@ impl App {
             }
             Ev::MouseLeave => {
                 self.gh_hover = None;
+                self.wheel_volume = false;
                 if self.transient.as_ref().is_some_and(Transient::interactive) {
                     self.set_timer(T_TRANSIENT, 2500);
                 }
@@ -1010,7 +1015,13 @@ impl App {
                 }
             }
             Ev::Wheel(delta) => {
-                if self.expanded && self.tab == Tab::Clipboard {
+                if !self.expanded && self.s.scroll_volume {
+                    // Scrolling over the small notch changes the volume (and
+                    // doesn't open it: you're scrolling, not hovering).
+                    self.kill_timer(T_HOVER);
+                    self.wheel_volume = true;
+                    audio::nudge(delta as f32 / 120.0 * 0.02);
+                } else if self.expanded && self.tab == Tab::Clipboard {
                     self.clip_scroll -= delta as f32 / 120.0 * CLIP_ROW;
                     self.dirty = true;
                 } else if self.expanded && self.tab == Tab::Shelf {
@@ -1186,7 +1197,7 @@ impl App {
         if over_alert {
             // Keep the alert while the cursor is on it.
             self.kill_timer(T_TRANSIENT);
-        } else if !self.expanded && !self.timer_pending(T_HOVER) {
+        } else if !self.expanded && !self.timer_pending(T_HOVER) && !self.wheel_volume {
             self.set_timer(T_HOVER, self.s.hover_expand_delay_ms);
         }
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
@@ -1268,6 +1279,15 @@ impl App {
                 self.media.send(media::Cmd::Toggle);
             }
             Btn::Next => self.media.send(media::Cmd::Next),
+            Btn::Seek => {
+                if let Some((r, _)) = self.buttons.iter().find(|(_, b)| *b == Btn::Seek) {
+                    let frac = ((dx - r.x) / r.w).clamp(0.0, 1.0) as f64;
+                    let secs = frac * self.info.duration;
+                    self.info.position = secs;
+                    self.info.updated_ft = media::now_ft();
+                    self.media.send(media::Cmd::Seek(secs));
+                }
+            }
             Btn::Prev => self.media.send(media::Cmd::Prev),
             Btn::Settings => {
                 if self.tab == Tab::Settings {
