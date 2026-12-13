@@ -24,6 +24,7 @@ use crate::coverage::{self, PxRect};
 use crate::gfx::{Align, Color, Frame, Gfx, Rect, Weight};
 use crate::media::{self, Media, MediaInfo};
 use crate::settings::{self, Settings, Style};
+mod calendar_view;
 mod edit;
 mod header;
 mod launch;
@@ -55,6 +56,7 @@ const WM_APP_USAGE: u32 = WM_APP + 10;
 const WM_APP_GITHUB: u32 = WM_APP + 11;
 const WM_APP_WIFI: u32 = WM_APP + 12;
 const WM_APP_DOWNLOADS: u32 = WM_APP + 13;
+const WM_APP_CALENDAR: u32 = WM_APP + 14;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
@@ -100,6 +102,7 @@ enum Ev {
     Wifi(usize),
     Hotkey(usize),
     Downloads,
+    Calendar,
     SnipDown(i32, i32),
     SnipMove(i32, i32),
     SnipUp(i32, i32),
@@ -140,6 +143,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_APP_WIFI => push(Ev::Wifi(wp.0)),
             WM_HOTKEY => push(Ev::Hotkey(wp.0)),
             WM_APP_DOWNLOADS => push(Ev::Downloads),
+            WM_APP_CALENDAR => push(Ev::Calendar),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
             WM_LBUTTONUP => push(Ev::Click(lo(lp), hi(lp))),
@@ -262,6 +266,10 @@ enum Btn {
     Snip,
     Launch(usize),
     LaunchAdd,
+    CalPrev,
+    CalNext,
+    CalDay(i64),
+    CalClear,
     SnipSave,
     SnipCopy,
     SnipShow,
@@ -406,6 +414,12 @@ pub struct App {
     shot: Option<Shot>,
     downloads: Vec<downloads::Active>,
     launch_icons: std::collections::HashMap<String, Option<std::sync::Arc<crate::gfx::Image>>>,
+    cal: Option<crate::calendar::Calendar>,
+    cal_loading: bool,
+    cal_error: Option<String>,
+    /// Months away from the current one shown in the grid.
+    cal_month: i32,
+    cal_selected: Option<i64>,
 }
 
 impl App {
@@ -517,6 +531,11 @@ impl App {
                 shot: None,
                 downloads: Vec::new(),
                 launch_icons: std::collections::HashMap::new(),
+                cal: crate::calendar::load_cache(),
+                cal_loading: false,
+                cal_error: None,
+                cal_month: 0,
+                cal_selected: None,
             };
             if app.s.downloads {
                 downloads::start(hwnd, WM_APP_DOWNLOADS);
@@ -641,6 +660,7 @@ impl App {
     fn on_tab_shown(&mut self) {
         let now = usage::now_ms();
         match self.tab {
+            Tab::Home | Tab::Calendar => self.refresh_calendar(false),
             Tab::Ai if now - self.usage_asked_ms > 15_000 => {
                 self.usage_asked_ms = now;
                 self.usage.refresh();
@@ -912,6 +932,14 @@ impl App {
             }
             Ev::Char(c) => self.on_char(c),
             Ev::Hotkey(HOTKEY_SNIP) => self.start_snip(),
+            Ev::Calendar => {
+                self.cal_loading = false;
+                if let Some(c) = crate::calendar::take_result() {
+                    self.cal_error = c.error.clone();
+                    self.cal = Some(c);
+                }
+                self.dirty = true;
+            }
             Ev::Downloads => {
                 let had = !self.downloads.is_empty();
                 self.downloads = downloads::active();
@@ -1234,6 +1262,15 @@ impl App {
                 }
             }
             Btn::LaunchAdd => self.add_launchers(),
+            Btn::CalPrev => self.cal_month -= 1,
+            Btn::CalNext => self.cal_month += 1,
+            Btn::CalDay(d) => {
+                self.cal_selected = Some(d);
+                let (ty, tm, _) = crate::calendar::civil_from_days(self.today());
+                let (y, m, _) = crate::calendar::civil_from_days(d);
+                self.cal_month = ((y - ty) * 12 + (m - tm)) as i32;
+            }
+            Btn::CalClear => self.clear_calendars(),
             Btn::SnipSave | Btn::SnipCopy | Btn::SnipShow => {}
             Btn::ClipItem(i) => {
                 if self.clip.copy(i, self.owner) {
@@ -1515,7 +1552,8 @@ impl App {
             Tab::Ai => self.draw_ai(f, r, a),
             Tab::Clipboard => self.draw_clipboard(f, r, a),
             Tab::Github => self.draw_github(f, r, a),
-            Tab::Calendar | Tab::Shelf | Tab::Focus => {}
+            Tab::Calendar => self.draw_calendar(f, r, a),
+            Tab::Shelf | Tab::Focus => {}
         }
     }
 
@@ -1526,6 +1564,12 @@ impl App {
             // Nothing playing: a big clock.
             f.text(&local_time(), Rect::new(r.x, content_y + 2.0, r.w, 56.0), 44.0, Weight::Semibold, Align::Center, Color::white(0.95 * a));
             f.text(&local_date(), Rect::new(r.x, content_y + 60.0, r.w, 20.0), 13.0, Weight::Semibold, Align::Center, Color::white(0.55 * a));
+            if let (None, Some(ev)) = (&self.pending_alert, self.next_event()) {
+                let now = usage::now_ms();
+                let when = if ev.start <= now { "Now".to_string() } else { calendar_view::fmt_clock(ev.start) };
+                let label = format!("{when}  ·  {}", ev.title);
+                f.text(&label, Rect::new(r.x + 40.0, content_y + 92.0, r.w - 80.0, 20.0), 12.0, Weight::Semibold, Align::Center, CLAUDE.with_alpha(0.9 * a));
+            }
             if let Some(alert) = self.pending_alert.clone() {
                 let row = Rect::new(r.x + 60.0, content_y + 92.0, r.w - 120.0, 24.0);
                 if self.hovered_btn == Some(Btn::Agent) {

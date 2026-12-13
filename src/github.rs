@@ -6,9 +6,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::*;
-use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-use windows::core::*;
 
 pub const REFRESH_MS: i64 = 60 * 60 * 1000;
 
@@ -98,70 +96,7 @@ pub fn valid_username(u: &str) -> bool {
 
 /// HTTPS GET from github.com; returns the body.
 fn get(path: &str) -> std::result::Result<String, String> {
-    unsafe {
-        let session = WinHttpOpen(w!("LwkNotch"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
-        if session.is_null() {
-            return Err("Network unavailable".into());
-        }
-        let _close_session = Closer(session);
-        let _ = WinHttpSetTimeouts(session, 5000, 5000, 10000, 15000);
-        let connect = WinHttpConnect(session, w!("github.com"), INTERNET_DEFAULT_HTTPS_PORT, 0);
-        if connect.is_null() {
-            return Err("Couldn't reach github.com".into());
-        }
-        let _close_connect = Closer(connect);
-        let request = WinHttpOpenRequest(connect, w!("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE);
-        if request.is_null() {
-            return Err("Couldn't create the request".into());
-        }
-        let _close_request = Closer(request);
-        WinHttpSendRequest(request, None, None, 0, 0, 0).map_err(|_| "Couldn't reach github.com".to_string())?;
-        WinHttpReceiveResponse(request, std::ptr::null_mut()).map_err(|_| "No response from github.com".to_string())?;
-
-        let mut status = 0u32;
-        let mut len = 4u32;
-        let _ = WinHttpQueryHeaders(
-            request,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            PCWSTR::null(),
-            Some(&mut status as *mut _ as _),
-            &mut len,
-            std::ptr::null_mut(),
-        );
-        if status == 404 {
-            return Err("No GitHub user with that name".into());
-        }
-        if status != 200 {
-            return Err(format!("GitHub answered {status}"));
-        }
-        let mut body = Vec::new();
-        loop {
-            let mut avail = 0u32;
-            if WinHttpQueryDataAvailable(request, &mut avail).is_err() || avail == 0 {
-                break;
-            }
-            let mut chunk = vec![0u8; avail as usize];
-            let mut read = 0u32;
-            if WinHttpReadData(request, chunk.as_mut_ptr() as _, avail, &mut read).is_err() || read == 0 {
-                break;
-            }
-            body.extend_from_slice(&chunk[..read as usize]);
-            if body.len() > 8 << 20 {
-                break;
-            }
-        }
-        Ok(String::from_utf8_lossy(&body).into_owned())
-    }
-}
-
-struct Closer(*mut core::ffi::c_void);
-
-impl Drop for Closer {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = WinHttpCloseHandle(self.0);
-        }
-    }
+    crate::http::get(&format!("https://github.com{path}")).map_err(|e| if e == "404" { "No GitHub user with that name".to_string() } else { e })
 }
 
 fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {

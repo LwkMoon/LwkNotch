@@ -14,6 +14,7 @@ use crate::settings;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Field {
     GithubUser,
+    CalendarUrl,
 }
 
 #[derive(Clone, Debug)]
@@ -26,6 +27,7 @@ impl Field {
     fn max_len(self) -> usize {
         match self {
             Field::GithubUser => 60,
+            Field::CalendarUrl => 2000,
         }
     }
     fn multiline(self) -> bool {
@@ -46,6 +48,7 @@ impl App {
         self.end_edit(true);
         let text = match field {
             Field::GithubUser => self.s.github_username.clone(),
+            Field::CalendarUrl => String::new(),
         };
         self.editing = Some(Edit { field, text });
         EDITING.with(|e| e.set(true));
@@ -81,6 +84,7 @@ impl App {
                         self.on_tab_shown();
                     }
                 }
+                Field::CalendarUrl => self.add_calendar_url(&edit.text),
             }
         }
         self.dirty = true;
@@ -102,6 +106,7 @@ impl App {
                 if let Some(t) = crate::clipboard::read_text(self.owner) {
                     let t = match field {
                         Field::GithubUser => clean_username(&t),
+                        Field::CalendarUrl => t.trim().to_string(),
                     };
                     edit.text.push_str(&t);
                 }
@@ -110,6 +115,7 @@ impl App {
                 if let Some(ch) = char::from_u32(c as u32) {
                     let ok = match field {
                         Field::GithubUser => ch.is_ascii_alphanumeric() || "-@/.".contains(ch),
+                        Field::CalendarUrl => !ch.is_whitespace(),
                     };
                     if ok {
                         edit.text.push(ch);
