@@ -109,8 +109,8 @@ pub struct Gfx {
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
     text_font: HSTRING,
     icon_font: HSTRING,
-    /// Cached GPU bitmap for the current album art, keyed by a caller id.
-    image_cache: Option<(u64, ID2D1Bitmap)>,
+    /// GPU copies of images (album art, clipboard thumbnails), keyed by caller id.
+    image_cache: HashMap<u64, ID2D1Bitmap>,
     round_stroke: Option<ID2D1StrokeStyle>,
     dpi: f32,
 }
@@ -131,7 +131,7 @@ impl Gfx {
                 formats: RefCell::new(HashMap::new()),
                 text_font,
                 icon_font,
-                image_cache: None,
+                image_cache: HashMap::new(),
                 round_stroke: None,
                 dpi: 96.0,
             })
@@ -185,7 +185,7 @@ impl Gfx {
             let brush = target.CreateSolidColorBrush(&Color::white(1.0).d2d(), None)?;
             self.target = Some(target);
             self.brush = Some(brush);
-            self.image_cache = None;
+            self.image_cache.clear();
         }
         Ok(())
     }
@@ -207,7 +207,7 @@ impl Gfx {
                 if e.code() == D2DERR_RECREATE_TARGET {
                     self.target = None;
                     self.brush = None;
-                    self.image_cache = None;
+                    self.image_cache.clear();
                 }
             }
         }
@@ -395,6 +395,11 @@ impl Frame<'_> {
         self.g.measure(text, size, weight)
     }
 
+    /// Same as `image`; separate name for list thumbnails.
+    pub fn image_cached(&mut self, id: u64, img: &Image, r: Rect, radius: f32, opacity: f32) {
+        self.image(id, img, r, radius, opacity);
+    }
+
     /// Draw an image into `r` with rounded corners. `id` identifies the image
     /// so the GPU copy is reused across frames.
     pub fn image(&mut self, id: u64, img: &Image, r: Rect, radius: f32, opacity: f32) {
@@ -402,8 +407,11 @@ impl Frame<'_> {
             return;
         }
         unsafe {
-            let need_new = !matches!(&self.g.image_cache, Some((cid, _)) if *cid == id);
-            if need_new {
+            if !self.g.image_cache.contains_key(&id) {
+                // Keep the cache small: album art + a screenful of thumbnails.
+                if self.g.image_cache.len() >= 48 {
+                    self.g.image_cache.clear();
+                }
                 let props = D2D1_BITMAP_PROPERTIES {
                     pixelFormat: D2D1_PIXEL_FORMAT {
                         format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -420,9 +428,9 @@ impl Frame<'_> {
                 ) else {
                     return;
                 };
-                self.g.image_cache = Some((id, bmp));
+                self.g.image_cache.insert(id, bmp);
             }
-            let bmp = &self.g.image_cache.as_ref().unwrap().1;
+            let bmp = &self.g.image_cache[&id];
             let Ok(brush) = self.t.CreateBitmapBrush(bmp, None, None) else { return };
             // Map image pixels onto the destination rect.
             let sx = r.w / img.width as f32;

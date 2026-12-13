@@ -81,6 +81,9 @@ pub struct Settings {
     pub agent_alert_on_finish: bool,
     /// How long agent alerts stay before sliding away.
     pub agent_alert_duration_ms: u32,
+
+    /// GitHub username for the contributions tab (set it from the notch).
+    pub github_username: String,
 }
 
 impl Default for Settings {
@@ -116,6 +119,7 @@ impl Default for Settings {
             agent_alerts: true,
             agent_alert_on_finish: true,
             agent_alert_duration_ms: 7000,
+            github_username: String::new(),
         }
     }
 }
@@ -156,7 +160,14 @@ pub fn load() -> (Settings, Option<String>) {
     let p = path();
     match std::fs::read_to_string(&p) {
         Ok(text) => match serde_json::from_str::<Settings>(&text) {
-            Ok(s) => (s.sanitize(), None),
+            Ok(s) => {
+                let s = s.sanitize();
+                // Rewrite with every option listed, so new ones are easy to find.
+                if serde_json::to_string_pretty(&s).is_ok_and(|full| full != text) {
+                    save(&s);
+                }
+                (s, None)
+            }
             Err(e) => (Settings::default(), Some(format!("settings.json: {e}"))),
         },
         Err(_) => {

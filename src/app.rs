@@ -26,6 +26,9 @@ use crate::media::{self, Media, MediaInfo};
 use crate::settings::{self, Settings, Style};
 use crate::agent::{self, Alert, AlertKind};
 use crate::power::Power;
+use crate::clipboard::{ClipData, Clipboard};
+use crate::github::{self, Contributions};
+use crate::usage::{self, Usage, UsageReader};
 use crate::{audio, autostart, bluetooth, glass, mousehook, osd, power, privacy, shape, tray};
 
 // ---------------------------------------------------------------------------
@@ -41,6 +44,9 @@ const WM_APP_VOLUME: u32 = WM_APP + 6;
 const WM_APP_KEY: u32 = WM_APP + 7;
 const WM_APP_PRIVACY: u32 = WM_APP + 8;
 const WM_APP_BT: u32 = WM_APP + 9;
+const WM_APP_USAGE: u32 = WM_APP + 10;
+const WM_APP_GITHUB: u32 = WM_APP + 11;
+const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -54,6 +60,7 @@ const T_VIS: usize = 6; // visualizer frames
 const T_TICK: usize = 7; // clock / progress bar while expanded
 const T_TRANSIENT: usize = 8; // pop-up (HUD / alert) lifetime
 const T_CAPS: usize = 9; // read Caps Lock state after the key settles
+const T_FLASH: usize = 10; // "Copied" feedback in the clipboard list
 
 #[derive(Debug)]
 enum Ev {
@@ -75,9 +82,17 @@ enum Ev {
     Privacy,
     Bluetooth,
     Agent(Alert),
+    Usage,
+    Github,
+    Clipboard,
+    Wheel(i32),
+    Char(u16),
+    FocusLost,
 }
 
 thread_local! {
+    /// True while the GitHub username field has keyboard focus.
+    static EDITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static QUEUE: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
     static TASKBAR_CREATED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -96,7 +111,16 @@ fn hi(l: LPARAM) -> i32 {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
-            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+            WM_MOUSEACTIVATE => {
+                let ma = if EDITING.with(|e| e.get()) { MA_ACTIVATE } else { MA_NOACTIVATE };
+                return LRESULT(ma as isize);
+            }
+            WM_MOUSEWHEEL => push(Ev::Wheel(((wp.0 >> 16) & 0xFFFF) as i16 as i32)),
+            WM_CHAR => push(Ev::Char(wp.0 as u16)),
+            WM_KILLFOCUS => push(Ev::FocusLost),
+            WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
+            WM_APP_USAGE => push(Ev::Usage),
+            WM_APP_GITHUB => push(Ev::Github),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
             WM_LBUTTONUP => push(Ev::Click(lo(lp), hi(lp))),
@@ -204,7 +228,42 @@ enum Btn {
     Next,
     Settings,
     Agent,
+    Tab(Tab),
+    ClipItem(usize),
+    ClipPin(usize),
+    ClipDelete(usize),
+    ClipClear,
+    GithubEdit,
+    GithubRefresh,
+    GithubDay(usize),
 }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tab {
+    Home,
+    Ai,
+    Clipboard,
+    Github,
+}
+
+impl Tab {
+    const ALL: [Tab; 4] = [Tab::Home, Tab::Ai, Tab::Clipboard, Tab::Github];
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Home => "Home",
+            Tab::Ai => "Claude",
+            Tab::Clipboard => "Clipboard",
+            Tab::Github => "GitHub",
+        }
+    }
+}
+
+const GLYPH_PIN: char = '\u{E718}';
+const GLYPH_DELETE: char = '\u{E711}';
+const GLYPH_IMAGE: char = '\u{EB9F}';
+const GLYPH_REFRESH: char = '\u{E72C}';
+const GLYPH_EDIT: char = '\u{E70F}';
+const CLIP_ROW: f32 = 34.0;
 
 // ---------------------------------------------------------------------------
 // Monitor geometry
@@ -297,6 +356,22 @@ pub struct App {
     fullscreen: bool,
     /// Claude alert that arrived during full screen, shown afterwards.
     deferred_alert: Option<Alert>,
+
+    // Phase 3: tabs.
+    tab: Tab,
+    usage: UsageReader,
+    usage_data: Usage,
+    usage_asked_ms: i64,
+    clip: Clipboard,
+    clip_scroll: f32,
+    clip_flash: Option<u64>,
+    gh: Option<Contributions>,
+    gh_error: Option<String>,
+    gh_loading: bool,
+    gh_hover: Option<usize>,
+    /// Username being typed (Some while the field has focus).
+    editing: Option<String>,
+    edit_prev_fg: isize,
 }
 
 impl App {
@@ -390,6 +465,19 @@ impl App {
                 osd_watchdog: false,
                 fullscreen: false,
                 deferred_alert: None,
+                tab: Tab::Home,
+                usage: UsageReader::start(hwnd, WM_APP_USAGE),
+                usage_data: Usage::default(),
+                usage_asked_ms: 0,
+                clip: Clipboard::new(hwnd),
+                clip_scroll: 0.0,
+                clip_flash: None,
+                gh: github::load_cache(),
+                gh_error: None,
+                gh_loading: false,
+                gh_hover: None,
+                editing: None,
+                edit_prev_fg: 0,
             };
             app.apply_style();
             app.layout_window();
@@ -444,7 +532,7 @@ impl App {
         self.mon = pick_monitor(self.s.monitor);
         let sc = self.mon.scale;
         self.win_w = self.s.expanded_width.max(self.s.collapsed_width + self.s.collapsed_height * 2.4).max(420.0) + self.ear() * 2.0 + 8.0;
-        self.win_h = self.s.expanded_height.max(self.s.collapsed_height) + 8.0;
+        self.win_h = self.s.expanded_height.max(CLIP_TAB_HEIGHT).max(self.s.collapsed_height) + 8.0;
         let pw = (self.win_w * sc).ceil() as i32;
         let ph = (self.win_h * sc).ceil() as i32;
         let mw = self.mon.rect.right - self.mon.rect.left;
@@ -485,6 +573,113 @@ impl App {
     }
 
     // ----- state machine ----------------------------------------------------
+
+    /// Expanded size depends on the tab: lists get more room.
+    fn expanded_size(&self) -> (f32, f32) {
+        let h = self.s.expanded_height;
+        let th = match self.tab {
+            Tab::Home => h,
+            Tab::Ai => h.max(206.0),
+            Tab::Clipboard => CLIP_TAB_HEIGHT,
+            Tab::Github => h.max(190.0),
+        };
+        (self.s.expanded_width, th)
+    }
+
+    fn select_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.clip_scroll = 0.0;
+        self.on_tab_shown();
+        self.update_targets();
+    }
+
+    /// Refresh whatever the visible tab shows, if it's stale.
+    fn on_tab_shown(&mut self) {
+        let now = usage::now_ms();
+        match self.tab {
+            Tab::Ai if now - self.usage_asked_ms > 15_000 => {
+                self.usage_asked_ms = now;
+                self.usage.refresh();
+            }
+            Tab::Github => {
+                let user = self.s.github_username.trim().to_string();
+                let stale = match &self.gh {
+                    Some(c) => !c.username.eq_ignore_ascii_case(&user) || now - c.fetched_ms > github::REFRESH_MS,
+                    None => true,
+                };
+                if !user.is_empty() && stale && !self.gh_loading {
+                    self.gh_loading = true;
+                    github::fetch(user, self.hwnd, WM_APP_GITHUB);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn start_edit(&mut self) {
+        if self.editing.is_some() {
+            return;
+        }
+        self.editing = Some(self.s.github_username.clone());
+        EDITING.with(|e| e.set(true));
+        unsafe {
+            self.edit_prev_fg = GetForegroundWindow().0 as isize;
+            let ex = GetWindowLongW(self.hwnd, GWL_EXSTYLE) as u32 & !WS_EX_NOACTIVATE.0;
+            SetWindowLongW(self.hwnd, GWL_EXSTYLE, ex as i32);
+            let _ = SetForegroundWindow(self.hwnd);
+            let _ = SetFocus(Some(self.hwnd));
+        }
+        self.dirty = true;
+    }
+
+    fn end_edit(&mut self, commit: bool) {
+        let Some(text) = self.editing.take() else { return };
+        EDITING.with(|e| e.set(false));
+        unsafe {
+            let ex = GetWindowLongW(self.hwnd, GWL_EXSTYLE) as u32 | WS_EX_NOACTIVATE.0;
+            SetWindowLongW(self.hwnd, GWL_EXSTYLE, ex as i32);
+            if self.edit_prev_fg != 0 && GetForegroundWindow() == self.hwnd {
+                let _ = SetForegroundWindow(HWND(self.edit_prev_fg as _));
+            }
+        }
+        if commit {
+            let user = clean_username(&text);
+            if user != self.s.github_username {
+                self.s.github_username = user;
+                settings::save(&self.s);
+                self.gh = None;
+                self.gh_error = None;
+                self.on_tab_shown();
+            }
+        }
+        self.dirty = true;
+    }
+
+    fn on_char(&mut self, c: u16) {
+        let Some(text) = self.editing.as_mut() else { return };
+        match c {
+            8 => {
+                text.pop();
+            }
+            13 => return self.end_edit(true),
+            27 => return self.end_edit(false),
+            22 => {
+                // Ctrl+V
+                if let Some(t) = crate::clipboard::read_text(self.owner) {
+                    text.push_str(&clean_username(&t));
+                }
+            }
+            c if c >= 32 => {
+                if let Some(ch) = char::from_u32(c as u32) {
+                    if (ch.is_ascii_alphanumeric() || ch == '-' || ch == '@' || ch == '/' || ch == '.') && text.len() < 60 {
+                        text.push(ch);
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.dirty = true;
+    }
 
     fn peek_allowed(&self) -> bool {
         self.s.auto_hide && self.covered && (!self.game || self.s.peek_in_games)
@@ -538,7 +733,7 @@ impl App {
         }
         let (cw, ch) = self.collapsed_size();
         let (tw, th) = if self.expanded {
-            (self.s.expanded_width, self.s.expanded_height)
+            self.expanded_size()
         } else if let Some(t) = &self.transient {
             t.size()
         } else {
@@ -634,7 +829,14 @@ impl App {
                 self.update_targets();
             }
             Ev::MouseMove(x, y) => self.on_mouse_move(x, y),
+            Ev::MouseLeave if self.editing.is_some() => {
+                // Typing: stay open even if the cursor wanders off.
+                self.hover = false;
+                self.hovered_btn = None;
+                self.dirty = true;
+            }
             Ev::MouseLeave => {
+                self.gh_hover = None;
                 if matches!(self.transient, Some(Transient::Agent(_))) {
                     self.set_timer(T_TRANSIENT, 2500);
                 }
@@ -655,6 +857,7 @@ impl App {
                     self.kill_timer(T_TRANSIENT);
                     self.transient = None;
                     self.expanded = true;
+                    self.on_tab_shown();
                     self.update_targets();
                 }
             }
@@ -674,7 +877,52 @@ impl App {
                     self.update_targets();
                 }
             }
-            Ev::Timer(T_VIS) | Ev::Timer(T_TICK) => self.dirty = true,
+            Ev::Timer(T_VIS) => self.dirty = true,
+            Ev::Timer(T_TICK) => {
+                // While the Claude tab is open, keep its numbers fresh.
+                if self.expanded && self.tab == Tab::Ai && usage::now_ms() - self.usage_asked_ms > 30_000 {
+                    self.on_tab_shown();
+                }
+                self.dirty = true;
+            }
+            Ev::Timer(T_FLASH) => {
+                self.kill_timer(T_FLASH);
+                self.clip_flash = None;
+                self.dirty = true;
+            }
+            Ev::Usage => {
+                self.usage_data = self.usage.snapshot();
+                self.dirty = true;
+            }
+            Ev::Github => {
+                self.gh_loading = false;
+                match github::take_result() {
+                    Some(Ok(c)) => {
+                        self.gh = Some(c);
+                        self.gh_error = None;
+                    }
+                    Some(Err(e)) => self.gh_error = Some(e),
+                    None => {}
+                }
+                self.dirty = true;
+            }
+            Ev::Clipboard => {
+                if self.clip.on_update(self.owner) {
+                    self.dirty = true;
+                }
+            }
+            Ev::Wheel(delta) => {
+                if self.expanded && self.tab == Tab::Clipboard {
+                    self.clip_scroll -= delta as f32 / 120.0 * CLIP_ROW;
+                    self.dirty = true;
+                }
+            }
+            Ev::Char(c) => self.on_char(c),
+            Ev::FocusLost => {
+                if self.editing.is_some() {
+                    self.end_edit(true);
+                }
+            }
             Ev::Click(x, y) => self.on_click(x, y),
             Ev::RightClick => self.show_menu(),
             Ev::Media => {
@@ -818,6 +1066,8 @@ impl App {
     }
 
     fn on_agent(&mut self, alert: Alert) {
+        // A finished turn changes the usage numbers.
+        self.usage_asked_ms = 0;
         if !self.s.agent_alerts || (alert.kind == AlertKind::Finished && !self.s.agent_alert_on_finish) {
             return;
         }
@@ -875,7 +1125,12 @@ impl App {
             self.set_timer(T_HOVER, self.s.hover_expand_delay_ms);
         }
         let (dx, dy) = (x as f32 / self.mon.scale, y as f32 / self.mon.scale);
-        let hb = self.buttons.iter().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1);
+        let hb = self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1);
+        let day = if let Some(Btn::GithubDay(i)) = hb { Some(i) } else { None };
+        if day != self.gh_hover {
+            self.gh_hover = day;
+            self.dirty = true;
+        }
         if hb != self.hovered_btn {
             self.hovered_btn = hb;
             self.dirty = true;
@@ -894,7 +1149,16 @@ impl App {
             self.update_targets();
             return;
         }
-        let Some(btn) = self.buttons.iter().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1) else { return };
+        // Topmost (last drawn) wins: row buttons sit on top of the row itself.
+        let Some(btn) = self.buttons.iter().rev().find(|(r, _)| r.contains(dx, dy)).map(|b| b.1) else {
+            if self.editing.is_some() {
+                self.end_edit(true);
+            }
+            return;
+        };
+        if self.editing.is_some() && btn != Btn::GithubEdit {
+            self.end_edit(true);
+        }
         self.pressed_btn = Some(btn);
         match btn {
             Btn::PlayPause => {
@@ -906,6 +1170,27 @@ impl App {
             Btn::Prev => self.media.send(media::Cmd::Prev),
             Btn::Settings => self.show_menu(),
             Btn::Agent => self.open_alert(),
+            Btn::Tab(t) => self.select_tab(t),
+            Btn::ClipItem(i) => {
+                if self.clip.copy(i, self.owner) {
+                    self.clip_flash = self.clip.items().get(i).map(|c| c.id);
+                    self.set_timer(T_FLASH, 1100);
+                }
+            }
+            Btn::ClipPin(i) => self.clip.toggle_pin(i),
+            Btn::ClipDelete(i) => self.clip.remove(i),
+            Btn::ClipClear => {
+                self.clip.clear();
+                self.clip_scroll = 0.0;
+            }
+            Btn::GithubEdit => self.start_edit(),
+            Btn::GithubRefresh => {
+                if let Some(c) = &mut self.gh {
+                    c.fetched_ms = 0;
+                }
+                self.on_tab_shown();
+            }
+            Btn::GithubDay(_) => {}
         }
         self.dirty = true;
     }
@@ -1040,7 +1325,10 @@ impl App {
     fn draw(&mut self, f: &mut Frame, outline: &[(f32, f32)], cx: f32, top: f32, w: f32, h: f32, p: f32) {
         match self.s.style {
             Style::Glass => {
-                f.fill_polygon(outline, Color::black(self.s.glass_tint));
+                // Over an app (peek / pop-up) the glass gets darker so the text
+                // behind doesn't compete; over the desktop it stays lighter.
+                let tint = if self.covered { self.s.glass_tint.max(0.94) } else { self.s.glass_tint };
+                f.fill_polygon(outline, Color::black(tint));
                 f.stroke_polygon(outline, Color::white(0.08), 1.0);
             }
             Style::Solid => f.fill_polygon(outline, Color::black(1.0)),
@@ -1064,8 +1352,7 @@ impl App {
         }
         if expanded_alpha > 0.0 {
             // Lay out at full size, anchored to the top: the shape reveals it.
-            let ew = self.s.expanded_width;
-            let eh = self.s.expanded_height;
+            let (ew, eh) = self.expanded_size();
             let r = Rect::new(cx - ew / 2.0, top, ew, eh);
             self.draw_expanded(f, r, expanded_alpha);
         }
@@ -1137,41 +1424,71 @@ impl App {
 
     fn draw_expanded(&mut self, f: &mut Frame, r: Rect, a: f32) {
         let pad = 18.0;
-        // Header: date + time on the left, settings on the right.
+        // Header: tabs on the left; Claude alert, time, battery and settings on the right.
         let header = Rect::new(r.x + pad, r.y + 8.0, r.w - pad * 2.0, 22.0);
+        let mut x = header.x - 8.0;
+        for t in Tab::ALL {
+            let label = t.label();
+            let w = f.measure(label, 11.5, Weight::Semibold) + 18.0;
+            let pill = Rect::new(x, header.y, w, header.h);
+            let selected = self.tab == t;
+            if selected {
+                f.fill_round(pill, 11.0, Color::white(0.14 * a));
+            } else if self.hovered_btn == Some(Btn::Tab(t)) {
+                f.fill_round(pill, 11.0, Color::white(0.07 * a));
+            }
+            let c = if selected { Color::white(0.95 * a) } else { Color::white(0.5 * a) };
+            f.text(label, pill, 11.5, Weight::Semibold, Align::Center, c);
+            self.buttons.push((pill, Btn::Tab(t)));
+            x += w + 2.0;
+        }
         let gear = Rect::new(r.right() - pad - 24.0, header.y - 1.0, 24.0, 24.0);
         self.button(f, gear, Btn::Settings, GLYPH_SETTINGS, 12.0, a);
-        // Battery, left of the gear.
         let mut right = gear.x - 6.0;
         if let (Some(pct), true) = (self.battery, power::has_battery()) {
-            let charging = self.on_ac == Some(true);
-            let txt = format!("{pct}%");
-            let tw = f.measure(&txt, 11.5, Weight::Semibold) + 2.0;
             let icon = Rect::new(right - 24.0, header.cy() - 5.5, 20.0, 11.0);
-            draw_battery(f, icon, pct, charging, a);
-            f.text(&txt, Rect::new(icon.x - tw - 4.0, header.y, tw, header.h), 11.5, Weight::Semibold, Align::Right, Color::white(0.55 * a));
-            right = icon.x - tw - 12.0;
+            draw_battery(f, icon, pct, self.on_ac == Some(true), a);
+            right = icon.x - 6.0;
         }
-        let left = Rect::new(header.x, header.y, right - header.x, header.h);
-        if let Some(alert) = self.pending_alert.clone() {
-            // Claude is waiting: the header becomes a button to jump there.
-            self.buttons.push((left, Btn::Agent));
+        let time = local_time();
+        let tw = f.measure(&time, 11.5, Weight::Semibold) + 2.0;
+        f.text(&time, Rect::new(right - tw, header.y, tw, header.h), 11.5, Weight::Semibold, Align::Right, Color::white(0.55 * a));
+        right -= tw + 6.0;
+        if self.pending_alert.is_some() {
+            let b = Rect::new(right - 24.0, header.y - 1.0, 24.0, 24.0);
             if self.hovered_btn == Some(Btn::Agent) {
-                f.fill_round(Rect::new(left.x - 6.0, left.y - 1.0, left.w + 6.0, left.h + 2.0), 8.0, Color::white(0.08 * a));
+                f.fill_circle(b.cx(), b.cy(), 12.0, Color::white(0.12 * a));
             }
-            draw_sparkle(f, left.x + 7.0, left.cy(), 6.0, CLAUDE.with_alpha(a));
-            let tr = Rect::new(left.x + 18.0, left.y, left.w - 18.0, left.h);
-            f.text(&alert.title, tr, 12.0, Weight::Semibold, Align::Left, CLAUDE.with_alpha(a));
-        } else {
-            let clock = format!("{}  ·  {}", local_date(), local_time());
-            f.text(&clock, left, 12.0, Weight::Semibold, Align::Left, Color::white(0.55 * a));
+            draw_sparkle(f, b.cx(), b.cy(), 6.5, CLAUDE.with_alpha(a));
+            self.buttons.push((b, Btn::Agent));
         }
 
+        match self.tab {
+            Tab::Home => self.draw_home(f, r, a),
+            Tab::Ai => self.draw_ai(f, r, a),
+            Tab::Clipboard => self.draw_clipboard(f, r, a),
+            Tab::Github => self.draw_github(f, r, a),
+        }
+    }
+
+    fn draw_home(&mut self, f: &mut Frame, r: Rect, a: f32) {
+        let pad = 18.0;
         let content_y = r.y + 38.0;
         if !self.info.has_session {
             // Nothing playing: a big clock.
-            f.text(&local_time(), Rect::new(r.x, content_y + 4.0, r.w, 56.0), 44.0, Weight::Semibold, Align::Center, Color::white(0.95 * a));
-            f.text("Nothing playing", Rect::new(r.x, content_y + 66.0, r.w, 20.0), 12.0, Weight::Regular, Align::Center, Color::white(0.4 * a));
+            f.text(&local_time(), Rect::new(r.x, content_y + 2.0, r.w, 56.0), 44.0, Weight::Semibold, Align::Center, Color::white(0.95 * a));
+            f.text(&local_date(), Rect::new(r.x, content_y + 60.0, r.w, 20.0), 13.0, Weight::Semibold, Align::Center, Color::white(0.55 * a));
+            if let Some(alert) = self.pending_alert.clone() {
+                let row = Rect::new(r.x + 60.0, content_y + 92.0, r.w - 120.0, 24.0);
+                if self.hovered_btn == Some(Btn::Agent) {
+                    f.fill_round(row, 12.0, Color::white(0.08 * a));
+                }
+                let tw = f.measure(&alert.title, 12.0, Weight::Semibold).min(row.w - 30.0);
+                let x = row.cx() - (tw + 18.0) / 2.0;
+                draw_sparkle(f, x + 6.0, row.cy(), 5.5, CLAUDE.with_alpha(a));
+                f.text(&alert.title, Rect::new(x + 18.0, row.y, tw, row.h), 12.0, Weight::Semibold, Align::Left, CLAUDE.with_alpha(a));
+                self.buttons.push((row, Btn::Agent));
+            }
             return;
         }
 
@@ -1213,6 +1530,249 @@ impl App {
         self.button(f, Rect::new(mid - size / 2.0 - 52.0, cy, size, size), Btn::Prev, GLYPH_PREV, 15.0, a * if self.info.can_prev { 1.0 } else { 0.4 });
         self.button(f, Rect::new(mid - size / 2.0, cy, size, size), Btn::PlayPause, play_glyph, 20.0, a);
         self.button(f, Rect::new(mid - size / 2.0 + 52.0, cy, size, size), Btn::Next, GLYPH_NEXT, 15.0, a * if self.info.can_next { 1.0 } else { 0.4 });
+    }
+
+    fn draw_ai(&mut self, f: &mut Frame, r: Rect, a: f32) {
+        let pad = 18.0;
+        let top = r.y + 40.0;
+        let u = self.usage_data.clone();
+        let dim = Color::white(0.45 * a);
+        if !u.ready {
+            f.text("Reading Claude Code usage…", Rect::new(r.x, top + 40.0, r.w, 24.0), 13.0, Weight::Regular, Align::Center, dim);
+            return;
+        }
+        if u.month.messages == 0 {
+            f.text("No Claude Code usage in the last 30 days", Rect::new(r.x, top + 40.0, r.w, 24.0), 13.0, Weight::Regular, Align::Center, dim);
+            return;
+        }
+        // Three stat cards.
+        let gap = 8.0;
+        let cw = (r.w - pad * 2.0 - gap * 2.0) / 3.0;
+        let window_sub = match &u.window {
+            Some((_, left)) => format!("resets in {}", fmt_duration(*left)),
+            None => "no active window".into(),
+        };
+        let window_tokens = u.window.as_ref().map(|w| w.0.tokens()).unwrap_or(0);
+        let cards = [
+            ("Today", usage::fmt_tokens(u.today.tokens()), format!("≈ ${:.2} API value", u.today.cost)),
+            ("5-hour window", usage::fmt_tokens(window_tokens), window_sub),
+            ("30 days", usage::fmt_tokens(u.month.tokens()), format!("≈ ${:.0} API value", u.month.cost)),
+        ];
+        for (i, (title, value, sub)) in cards.iter().enumerate() {
+            let card = Rect::new(r.x + pad + i as f32 * (cw + gap), top, cw, 62.0);
+            f.fill_round(card, 12.0, Color::white(0.06 * a));
+            f.text(title, Rect::new(card.x + 10.0, card.y + 6.0, card.w - 20.0, 16.0), 10.5, Weight::Semibold, Align::Left, dim);
+            let vc = if i == 1 { CLAUDE.with_alpha(a) } else { Color::white(0.95 * a) };
+            f.text(value, Rect::new(card.x + 10.0, card.y + 21.0, card.w - 20.0, 22.0), 18.0, Weight::Semibold, Align::Left, vc);
+            f.text(sub, Rect::new(card.x + 10.0, card.y + 43.0, card.w - 20.0, 14.0), 10.0, Weight::Regular, Align::Left, Color::white(0.4 * a));
+        }
+        // Last 7 days.
+        let chart = Rect::new(r.x + pad, top + 72.0, r.w - pad * 2.0, 56.0);
+        let max = u.week.iter().map(|d| d.tokens()).max().unwrap_or(1).max(1) as f32;
+        let bw = chart.w / 7.0;
+        let today = local_weekday();
+        for (i, d) in u.week.iter().enumerate() {
+            let hgt = (d.tokens() as f32 / max * (chart.h - 16.0)).max(if d.tokens() > 0 { 3.0 } else { 2.0 });
+            let bar = Rect::new(chart.x + i as f32 * bw + bw * 0.22, chart.y + chart.h - 14.0 - hgt, bw * 0.56, hgt);
+            let c = if i == 6 { CLAUDE } else { Color::white(if d.tokens() > 0 { 0.32 } else { 0.1 }) };
+            f.fill_round(bar, 3.0, c.with_alpha(a));
+            let wd = WEEKDAYS[((today + 7 - (6 - i as u32)) % 7) as usize];
+            f.text(wd, Rect::new(chart.x + i as f32 * bw, chart.bottom() - 12.0, bw, 12.0), 9.5, Weight::Regular, Align::Center, dim);
+        }
+        let mut foot = Vec::new();
+        if let Some(m) = &u.top_model {
+            foot.push(format!("Mostly {m}"));
+        }
+        foot.push(format!("{} session{} today", u.sessions_today, if u.sessions_today == 1 { "" } else { "s" }));
+        foot.push("estimates from local logs".into());
+        f.text(&foot.join("  ·  "), Rect::new(r.x + pad, r.bottom() - 24.0, r.w - pad * 2.0, 14.0), 10.0, Weight::Regular, Align::Center, Color::white(0.35 * a));
+    }
+
+    fn draw_clipboard(&mut self, f: &mut Frame, r: Rect, a: f32) {
+        let pad = 14.0;
+        let list = Rect::new(r.x + pad, r.y + 38.0, r.w - pad * 2.0, r.h - 38.0 - 34.0);
+        let n = self.clip.items().len();
+        let dim = Color::white(0.42 * a);
+        if n == 0 {
+            f.text("Copy something and it shows up here", Rect::new(r.x, list.y + 50.0, r.w, 20.0), 12.5, Weight::Regular, Align::Center, dim);
+            f.text("Text and images · pinned items are kept", Rect::new(r.x, list.y + 72.0, r.w, 18.0), 11.0, Weight::Regular, Align::Center, Color::white(0.3 * a));
+            return;
+        }
+        let max_scroll = (n as f32 * CLIP_ROW - list.h).max(0.0);
+        self.clip_scroll = self.clip_scroll.clamp(0.0, max_scroll);
+        f.push_clip(list);
+        let now = usage::now_ms();
+        for i in 0..n {
+            let y = list.y + i as f32 * CLIP_ROW - self.clip_scroll;
+            if y + CLIP_ROW < list.y || y > list.bottom() {
+                continue;
+            }
+            let row = Rect::new(list.x, y + 1.0, list.w, CLIP_ROW - 2.0);
+            let hovered = matches!(self.hovered_btn, Some(Btn::ClipItem(j) | Btn::ClipPin(j) | Btn::ClipDelete(j)) if j == i);
+            let (pinned, id, is_image, preview, time_ms, thumb) = {
+                let c = &self.clip.items()[i];
+                (c.pinned, c.id, matches!(c.data, ClipData::Image { .. }), c.preview.clone(), c.time_ms, c.thumb.clone())
+            };
+            if hovered {
+                f.fill_round(row, 9.0, Color::white(0.08 * a));
+            }
+            let mut tx = row.x + 10.0;
+            if is_image {
+                let tr = Rect::new(row.x + 6.0, row.cy() - 12.0, 36.0, 24.0);
+                match &thumb {
+                    Some(img) => {
+                        let fit = fit_rect(tr, img.width as f32, img.height as f32);
+                        f.image_cached(id, img, fit, 4.0, a);
+                    }
+                    None => f.icon(GLYPH_IMAGE, tr, 14.0, dim),
+                }
+                tx = tr.right() + 8.0;
+            }
+            let right_w = if hovered { 64.0 } else { 44.0 };
+            let flash = self.clip_flash == Some(id);
+            let label = if flash { "Copied".to_string() } else { preview };
+            let tc = if flash { GREEN.with_alpha(a) } else { Color::white(0.88 * a) };
+            f.text(&label, Rect::new(tx, row.y, row.right() - right_w - tx, row.h), 12.0, Weight::Regular, Align::Left, tc);
+            self.buttons.push((row, Btn::ClipItem(i)));
+            if hovered {
+                let pin = Rect::new(row.right() - 56.0, row.cy() - 12.0, 24.0, 24.0);
+                let del = Rect::new(row.right() - 30.0, row.cy() - 12.0, 24.0, 24.0);
+                for (b, g, btn) in [(pin, GLYPH_PIN, Btn::ClipPin(i)), (del, GLYPH_DELETE, Btn::ClipDelete(i))] {
+                    if self.hovered_btn == Some(btn) {
+                        f.fill_circle(b.cx(), b.cy(), 11.0, Color::white(0.12 * a));
+                    }
+                    let c = if btn == Btn::ClipPin(i) && pinned { CLAUDE.with_alpha(a) } else { Color::white(0.8 * a) };
+                    f.icon(g, b, 11.0, c);
+                    self.buttons.push((b, btn));
+                }
+            } else if pinned {
+                f.icon(GLYPH_PIN, Rect::new(row.right() - 30.0, row.y, 24.0, row.h), 10.5, CLAUDE.with_alpha(a));
+            } else {
+                f.text(&fmt_ago(now - time_ms), Rect::new(row.right() - 50.0, row.y, 42.0, row.h), 10.5, Weight::Regular, Align::Right, dim);
+            }
+        }
+        f.pop_clip();
+        // Footer.
+        let foot = Rect::new(r.x + pad + 6.0, r.bottom() - 30.0, r.w - pad * 2.0 - 12.0, 20.0);
+        f.text("Click to copy  ·  scroll for more", foot, 10.5, Weight::Regular, Align::Left, Color::white(0.32 * a));
+        let clear = Rect::new(foot.right() - 52.0, foot.y - 2.0, 52.0, 24.0);
+        if self.hovered_btn == Some(Btn::ClipClear) {
+            f.fill_round(clear, 12.0, Color::white(0.1 * a));
+        }
+        f.text("Clear", clear, 11.0, Weight::Semibold, Align::Center, Color::white(0.6 * a));
+        self.buttons.push((clear, Btn::ClipClear));
+    }
+
+    fn draw_github(&mut self, f: &mut Frame, r: Rect, a: f32) {
+        let pad = 18.0;
+        let top = r.y + 40.0;
+        let dim = Color::white(0.45 * a);
+        let editing = self.editing.clone();
+        let user = self.s.github_username.clone();
+
+        // Username field (click to edit).
+        let field = Rect::new(r.x + pad, top, 170.0, 26.0);
+        let field_hover = self.hovered_btn == Some(Btn::GithubEdit);
+        if editing.is_some() || user.is_empty() || field_hover {
+            f.fill_round(field, 8.0, Color::white(if editing.is_some() { 0.12 } else { 0.07 } * a));
+        }
+        if editing.is_some() {
+            f.stroke_round(field, 8.0, Color::white(0.35 * a), 1.0);
+        }
+        let shown = editing.clone().unwrap_or_else(|| user.clone());
+        let tr = Rect::new(field.x + 10.0, field.y, field.w - 34.0, field.h);
+        if shown.is_empty() {
+            let hint = if editing.is_some() { "Type a username" } else { "Add your GitHub username" };
+            f.text(hint, tr, 12.0, Weight::Regular, Align::Left, Color::white(0.4 * a));
+        } else {
+            f.text(&format!("@{shown}"), tr, 12.5, Weight::Semibold, Align::Left, Color::white(0.92 * a));
+        }
+        if editing.is_some() {
+            let w = if shown.is_empty() { 0.0 } else { f.measure(&format!("@{shown}"), 12.5, Weight::Semibold) };
+            let cx = (tr.x + w + 1.0).min(tr.right());
+            f.line(cx, field.y + 6.0, cx, field.bottom() - 6.0, Color::white(0.9 * a), 1.2);
+        } else {
+            f.icon(GLYPH_EDIT, Rect::new(field.right() - 24.0, field.y, 20.0, field.h), 10.0, dim);
+        }
+        self.buttons.push((field, Btn::GithubEdit));
+
+        if user.is_empty() {
+            f.text("Shows your contribution graph. No login needed.", Rect::new(r.x, top + 60.0, r.w, 20.0), 12.0, Weight::Regular, Align::Center, dim);
+            return;
+        }
+        let Some(gh) = self.gh.clone().filter(|g| g.username.eq_ignore_ascii_case(&user)) else {
+            let msg = if let Some(e) = &self.gh_error { e.as_str() } else { "Loading contributions…" };
+            f.text(msg, Rect::new(r.x, top + 60.0, r.w, 20.0), 12.0, Weight::Regular, Align::Center, dim);
+            return;
+        };
+        let (current, longest) = gh.streaks();
+        let summary = format!("{} contributions  ·  {current}-day streak", fmt_thousands(gh.total));
+        f.text(&summary, Rect::new(field.right() + 8.0, field.y, r.right() - pad - field.right() - 8.0 - 28.0, field.h), 12.0, Weight::Semibold, Align::Right, Color::white(0.85 * a));
+        let refresh = Rect::new(r.right() - pad - 24.0, field.y + 1.0, 24.0, 24.0);
+        self.button(f, refresh, Btn::GithubRefresh, GLYPH_REFRESH, 11.0, a * if self.gh_loading { 0.4 } else { 1.0 });
+
+        // Contribution grid: 53 weeks × 7 days, newest week on the right.
+        let pitch = 7.45;
+        let cell = 6.1;
+        let grid_w = 53.0 * pitch;
+        let gx = r.cx() - grid_w / 2.0;
+        let gy = top + 46.0;
+        let Some(last) = gh.days.last().map(|d| d.day) else { return };
+        let weekday = |day: i64| (day + 4).rem_euclid(7); // 0 = Sunday
+        let first = last - weekday(last) - 52 * 7;
+        let index: std::collections::HashMap<i64, usize> = gh.days.iter().enumerate().map(|(i, d)| (d.day, i)).collect();
+        let mut month_seen = 0u32;
+        for week in 0..53i64 {
+            for dow in 0..7i64 {
+                let day = first + week * 7 + dow;
+                if day > last {
+                    continue;
+                }
+                let x = gx + week as f32 * pitch;
+                let y = gy + dow as f32 * pitch;
+                let (level, idx) = match index.get(&day) {
+                    Some(&i) => (gh.days[i].level, Some(i)),
+                    None => (0, None),
+                };
+                let c = match level {
+                    0 => Color::white(0.08),
+                    1 => Color::rgba(0.055, 0.267, 0.161, 1.0),
+                    2 => Color::rgba(0.0, 0.427, 0.196, 1.0),
+                    3 => Color::rgba(0.149, 0.651, 0.255, 1.0),
+                    _ => Color::rgba(0.224, 0.827, 0.325, 1.0),
+                };
+                let cr = Rect::new(x, y, cell, cell);
+                f.fill_round(cr, 1.5, c.with_alpha(a));
+                if let Some(i) = idx {
+                    if self.gh_hover == Some(i) {
+                        f.stroke_round(cr, 1.5, Color::white(0.9 * a), 1.0);
+                    }
+                    self.buttons.push((Rect::new(x - 0.7, y - 0.7, pitch, pitch), Btn::GithubDay(i)));
+                }
+                // Month label above the first week that starts a month.
+                if dow == 0 {
+                    let (_, m, d) = civil(day);
+                    if d <= 7 && m != month_seen {
+                        month_seen = m;
+                        if week < 51 {
+                            f.text(MONTHS[(m - 1) as usize], Rect::new(x, gy - 13.0, 30.0, 11.0), 9.0, Weight::Regular, Align::Left, Color::white(0.38 * a));
+                        }
+                    }
+                }
+            }
+        }
+        // Footer: hovered day, or streak info.
+        let foot = Rect::new(r.x + pad, gy + 7.0 * pitch + 6.0, r.w - pad * 2.0, 16.0);
+        let text = match self.gh_hover.and_then(|i| gh.days.get(i)) {
+            Some(d) => {
+                let (_, m, dd) = civil(d.day);
+                let n = d.count;
+                let count = if n == 0 { "No".to_string() } else { n.to_string() };
+                format!("{count} contribution{} on {} {dd}", if n == 1 { "" } else { "s" }, MONTHS[(m - 1) as usize])
+            }
+            None => format!("Longest streak {longest} days  ·  updated {} ago", fmt_ago(usage::now_ms() - gh.fetched_ms)),
+        };
+        f.text(&text, foot, 10.5, Weight::Regular, Align::Center, Color::white(0.45 * a));
     }
 
     fn draw_transient(&mut self, f: &mut Frame, t: &Transient, r: Rect, a: f32) {
@@ -1330,6 +1890,69 @@ fn draw_sparkle(f: &mut Frame, cx: f32, cy: f32, r: f32, c: Color) {
         f.line(cx - dx, cy - dy, cx + dx, cy + dy, c, r * 0.28);
     }
     f.fill_circle(cx, cy, r * 0.22, c);
+}
+
+const CLIP_TAB_HEIGHT: f32 = 262.0;
+const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// Days since 1970-01-01 → (year, month, day).
+fn civil(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
+}
+
+/// Today's local weekday, 0 = Sunday.
+fn local_weekday() -> u32 {
+    unsafe { windows::Win32::System::SystemInformation::GetLocalTime().wDayOfWeek as u32 }
+}
+
+fn fmt_ago(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    match s {
+        0..=59 => "now".into(),
+        60..=3599 => format!("{}m", s / 60),
+        3600..=86399 => format!("{}h", s / 3600),
+        _ => format!("{}d", s / 86400),
+    }
+}
+
+fn fmt_duration(ms: i64) -> String {
+    let m = (ms.max(0) / 60_000) as u64;
+    if m >= 60 { format!("{}h {}m", m / 60, m % 60) } else { format!("{m}m") }
+}
+
+fn fmt_thousands(n: u32) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Aspect-fit `w × h` into `r`, centered.
+fn fit_rect(r: Rect, w: f32, h: f32) -> Rect {
+    let s = (r.w / w).min(r.h / h);
+    let (fw, fh) = (w * s, h * s);
+    Rect::new(r.cx() - fw / 2.0, r.cy() - fh / 2.0, fw, fh)
+}
+
+/// "@name", "github.com/name" or "https://github.com/name" → "name".
+fn clean_username(raw: &str) -> String {
+    let t = raw.trim().trim_end_matches('/');
+    let t = t.rsplit('/').next().unwrap_or(t);
+    t.trim_start_matches('@').chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(39).collect()
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
