@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/LwkMoon/LwkNotch/releases/download/v0.1.0/lwknotch.exe",
-            "hash": "8637ab55fb154f7fc0a1109a3bb551e3909ac3bac93b21c403e76a6d6ae23a67"
+            "hash": "4acf5f26bdd1e1b384503f8e1df6aae84ed07b16ea15c73f236e0398320bb49e"
         }
     },
     "bin": "lwknotch.exe",
