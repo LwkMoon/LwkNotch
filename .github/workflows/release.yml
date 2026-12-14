@@ -30,4 +30,6 @@ jobs:
             target/release/lwknotch.exe
             lwknotch.exe.sha256
             lwknotch-${{ github.ref_name }}-windows-x64.zip
-          generate_release_notes: true
+          draft: true
+          body_path: docs/release-notes-${{ github.ref_name }}.md
+          fail_on_unmatched_files: true

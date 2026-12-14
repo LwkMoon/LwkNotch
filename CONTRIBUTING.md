@@ -58,6 +58,10 @@ Use the `log!` macro to add your own lines; it costs nothing when logging is off
 
 ## Releasing
 
-Bump the version in `Cargo.toml`, update `CHANGELOG.md`, then push a tag like
-`v0.2.0`. The release workflow builds `lwknotch.exe` and attaches it to a
-GitHub release.
+1. Bump the version in `Cargo.toml` and update `CHANGELOG.md`.
+2. Write the notes in `docs/release-notes-vX.Y.Z.md`.
+3. Push a tag like `v0.2.0`.
+
+The release workflow builds `lwknotch.exe`, a zip and a SHA-256 checksum, and
+creates a **draft** GitHub release with those notes. Check it, then publish it.
+Finally, update the version and hash in `packaging/scoop/lwknotch.json`.
