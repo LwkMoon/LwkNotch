@@ -19,11 +19,11 @@ body:
   - type: input
     id: version
     attributes:
-      label: LWK Notch version
+      label: LwkNotch version
       description: Shown at the bottom of the notch's settings (⚙).
   - type: textarea
     id: log
     attributes:
       label: Log (optional)
-      description: Start LWK Notch with the environment variable LWKNOTCH_LOG=1, reproduce the problem, then paste the relevant part of %TEMP%\lwknotch.log.
+      description: Start LwkNotch with the environment variable LWKNOTCH_LOG=1, reproduce the problem, then paste the relevant part of %TEMP%\lwknotch.log.
       render: text

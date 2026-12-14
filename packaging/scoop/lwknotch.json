@@ -10,7 +10,7 @@
         }
     },
     "bin": "lwknotch.exe",
-    "shortcuts": [["lwknotch.exe", "LWK Notch"]],
+    "shortcuts": [["lwknotch.exe", "LwkNotch"]],
     "checkver": "github",
     "autoupdate": {
         "architecture": {

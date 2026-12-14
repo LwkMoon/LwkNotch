@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/icon-512.png" width="96" alt="LWK Notch icon">
+<img src="assets/icon-512.png" width="96" alt="LwkNotch icon">
 
-# LWK Notch
+# LwkNotch
 
 **A Dynamic-Island-style notch for Windows that gets out of your way.**
 
@@ -19,7 +19,7 @@ needs the top of your screen. A single ~1 MB native app that uses 0% CPU when id
 ## Why another notch?
 
 Most notch apps sit on top of whatever you're doing. Maximize a browser and the
-notch covers your tabs. LWK Notch never does that:
+notch covers your tabs. LwkNotch never does that:
 
 - **It hides when it's in the way.** Whenever a window (maximized, snapped,
   full-screen, or just dragged up) overlaps the notch, it slides up out of sight.
@@ -37,7 +37,7 @@ notch covers your tabs. LWK Notch never does that:
 
 | | |
 |---|---|
-| <img src="docs/screenshots/volume.png" width="420"> | **System pop-ups:** volume, brightness, the output device when it switches, charging / low battery, Caps Lock, Wi-Fi and Bluetooth connect/disconnect, and an orange/green dot while an app uses your microphone/camera. Pause them for an hour from the tray menu. Windows' own volume box is hidden so you never see two (and comes back automatically if LWK Notch closes or crashes). |
+| <img src="docs/screenshots/volume.png" width="420"> | **System pop-ups:** volume, brightness, the output device when it switches, charging / low battery, Caps Lock, Wi-Fi and Bluetooth connect/disconnect, and an orange/green dot while an app uses your microphone/camera. Pause them for an hour from the tray menu. Windows' own volume box is hidden so you never see two (and comes back automatically if LwkNotch closes or crashes). |
 | <img src="docs/screenshots/claude-alert.png" width="420"> | **Claude Code alerts:** the notch drops down when Claude needs your input or finishes a turn (with the start of its reply). Click to jump to the terminal, editor or Claude app it's running in. |
 | <img src="docs/screenshots/calendar.png" width="420"> | **Calendar:** month view plus your agenda, from Google or Outlook calendar links (recurring events included), and a reminder pop-up 5 minutes before each event. The next event also shows on Home. |
 | <img src="docs/screenshots/focus.png" width="420"> | **Focus:** a Pomodoro timer (the countdown stays on the small notch) and a quick note. |
@@ -101,7 +101,7 @@ Requires Windows 10 (1809 or newer) or Windows 11.
 ### Claude Code alerts
 
 Turn on **Claude Code alerts** in the notch's settings (or from the tray menu).
-LWK Notch adds two hooks to `~/.claude/settings.json` (and keeps a backup of the
+LwkNotch adds two hooks to `~/.claude/settings.json` (and keeps a backup of the
 original next to it). From a terminal:
 
 ```powershell
@@ -116,7 +116,7 @@ point to the new place.
 
 ### Calendar
 
-Windows only lets packaged Store apps read its own calendar, so LWK Notch reads
+Windows only lets packaged Store apps read its own calendar, so LwkNotch reads
 calendar links instead. Open the Calendar tab → **Add a calendar link** and paste:
 
 - **Google Calendar:** Settings → your calendar → *Integrate calendar* →

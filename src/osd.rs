@@ -2,7 +2,7 @@
 //! top-left corner) so it doesn't show twice.
 //!
 //! Safety: the pop-up is only *minimized*, never destroyed. A tiny watchdog
-//! process waits for LWK Notch to exit, for any reason including a crash, and
+//! process waits for LwkNotch to exit, for any reason including a crash, and
 //! then restores it, so you can never end up without a volume indicator.
 
 use windows::Win32::Foundation::*;

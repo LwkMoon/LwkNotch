@@ -84,7 +84,7 @@ impl App {
         let start = shell::start_menu_programs();
         let picked = shell::pick_files(
             self.owner,
-            "Add to LWK Notch",
+            "Add to LwkNotch",
             &[("Apps and shortcuts", "*.exe;*.lnk;*.url;*.appref-ms"), ("All files", "*.*")],
             start.as_deref(),
             true,

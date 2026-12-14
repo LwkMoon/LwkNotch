@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-//! LWK Notch: a lightweight Dynamic-Island-style notch for Windows that
+//! LwkNotch: a lightweight Dynamic-Island-style notch for Windows that
 //! slides out of the way whenever a window needs the top of the screen.
 
 #[macro_use]
@@ -53,7 +53,7 @@ fn main() {
                     windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
                         None,
                         &msg,
-                        w!("LWK Notch"),
+                        w!("LwkNotch"),
                         windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING,
                     )
                 };
@@ -79,10 +79,10 @@ fn main() {
         let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
     if let Err(e) = app::run() {
-        let msg = windows::core::HSTRING::from(format!("LWK Notch failed to start:\n{e}"));
+        let msg = windows::core::HSTRING::from(format!("LwkNotch failed to start:\n{e}"));
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::*;
-            MessageBoxW(None, &msg, w!("LWK Notch"), MB_ICONERROR);
+            MessageBoxW(None, &msg, w!("LwkNotch"), MB_ICONERROR);
         }
     }
 }

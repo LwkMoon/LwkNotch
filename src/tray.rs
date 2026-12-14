@@ -32,7 +32,7 @@ impl Tray {
             hIcon: self.icon,
             ..Default::default()
         };
-        let tip: Vec<u16> = "LWK Notch".encode_utf16().collect();
+        let tip: Vec<u16> = "LwkNotch".encode_utf16().collect();
         d.szTip[..tip.len()].copy_from_slice(&tip);
         d
     }

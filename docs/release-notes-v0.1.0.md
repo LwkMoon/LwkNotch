@@ -1,8 +1,8 @@
-<p align="center"><img src="https://github.com/LwkMoon/LwkNotch/blob/main/docs/screenshots/home.png?raw=true" width="560" alt="LWK Notch"></p>
+<p align="center"><img src="https://github.com/LwkMoon/LwkNotch/blob/main/docs/screenshots/home.png?raw=true" width="560" alt="LwkNotch"></p>
 
-**The first release of LWK Notch: a Dynamic-Island-style notch for Windows that gets out of your way.**
+**The first release of LwkNotch: a Dynamic-Island-style notch for Windows that gets out of your way.**
 
-Most notch apps sit on top of whatever you're doing. LWK Notch slides away the moment a window needs the top of your screen, and comes back when you push your cursor against the top edge. It's a single ~1 MB native app that uses **0% CPU when idle** and about 11 MB of RAM.
+Most notch apps sit on top of whatever you're doing. LwkNotch slides away the moment a window needs the top of your screen, and comes back when you push your cursor against the top edge. It's a single ~1 MB native app that uses **0% CPU when idle** and about 11 MB of RAM.
 
 ## Highlights
 
@@ -12,7 +12,7 @@ Most notch apps sit on top of whatever you're doing. LWK Notch slides away the m
 - Pop-ups still drop down over maximized windows, but never over full-screen games or videos.
 
 **Pop-ups**
-- Volume and brightness, replacing Windows' own volume box. If LWK Notch exits or crashes, Windows' box comes back automatically.
+- Volume and brightness, replacing Windows' own volume box. If LwkNotch exits or crashes, Windows' box comes back automatically.
 - The output device when it switches.
 - Charging and low battery, Caps Lock, Wi-Fi and Bluetooth.
 - Microphone and camera in use.

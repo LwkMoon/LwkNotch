@@ -551,7 +551,7 @@ impl App {
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
                 class,
-                w!("LWK Notch"),
+                w!("LwkNotch"),
                 WS_POPUP,
                 0,
                 0,
@@ -563,7 +563,7 @@ impl App {
                 None,
             )?;
             let owner =
-                CreateWindowExW(WS_EX_TOOLWINDOW, class, w!("LWK Notch Tray"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None)?;
+                CreateWindowExW(WS_EX_TOOLWINDOW, class, w!("LwkNotch Tray"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None)?;
             TASKBAR_CREATED.with(|c| c.set(RegisterWindowMessageW(w!("TaskbarCreated"))));
 
             let (s, settings_error) = settings::load();
@@ -1633,7 +1633,7 @@ impl App {
         const ID_QUIET: u32 = 20;
         let autostart_on = autostart::is_enabled();
         let claude_on = agent::hooks_installed();
-        let title = format!("LWK Notch {}", env!("CARGO_PKG_VERSION"));
+        let title = format!("LwkNotch {}", env!("CARGO_PKG_VERSION"));
         let error = self.settings_error.clone();
         let mut items = vec![tray::Item::Action { id: 1, label: &title, checked: false, enabled: false }];
         if let Some(e) = &error {
@@ -1692,7 +1692,7 @@ impl App {
             Some(ID_CLAUDE) => {
                 if let Err(e) = agent::set_hooks(!claude_on) {
                     let msg = HSTRING::from(format!("Couldn't update Claude Code settings:\n{e}"));
-                    unsafe { MessageBoxW(None, &msg, w!("LWK Notch"), MB_ICONWARNING) };
+                    unsafe { MessageBoxW(None, &msg, w!("LwkNotch"), MB_ICONWARNING) };
                 }
             }
             Some(ID_OSD) => {

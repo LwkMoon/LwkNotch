@@ -332,7 +332,7 @@ impl App {
         }
         f.pop_clip();
         let foot = Rect::new(r.x + pad + 8.0, r.bottom() - 30.0, r.w - pad * 2.0 - 16.0, 20.0);
-        f.text(&format!("LWK Notch {}", env!("CARGO_PKG_VERSION")), foot, 10.5, Weight::Regular, Align::Left, Color::white(0.32 * a));
+        f.text(&format!("LwkNotch {}", env!("CARGO_PKG_VERSION")), foot, 10.5, Weight::Regular, Align::Left, Color::white(0.32 * a));
         let more = Rect::new(foot.right() - 136.0, foot.y - 2.0, 136.0, 24.0);
         if self.hovered_btn == Some(Btn::OpenSettingsFile) {
             f.fill_round(more, 12.0, Color::white(0.1 * a));

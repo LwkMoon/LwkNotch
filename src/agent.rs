@@ -70,8 +70,8 @@ pub fn run_hook() {
 fn send(alert: &Alert) {
     let Ok(data) = serde_json::to_vec(alert) else { return };
     unsafe {
-        let Ok(target) = FindWindowW(w!("LwkNotchWindow"), w!("LWK Notch")) else {
-            log!("hook: LWK Notch isn't running");
+        let Ok(target) = FindWindowW(w!("LwkNotchWindow"), w!("LwkNotch")) else {
+            log!("hook: LwkNotch isn't running");
             return;
         };
         let cds = COPYDATASTRUCT { dwData: COPYDATA_ID, cbData: data.len() as u32, lpData: data.as_ptr() as *mut _ };

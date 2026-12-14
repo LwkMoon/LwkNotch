@@ -97,7 +97,7 @@ impl App {
             let Ok(hwnd) = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
                 class,
-                w!("LWK Notch Snip"),
+                w!("LwkNotch Snip"),
                 WS_POPUP,
                 cap.x,
                 cap.y,

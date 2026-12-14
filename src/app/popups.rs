@@ -259,7 +259,7 @@ impl App {
                 let tx = r.x + 62.0;
                 let tw = r.right() - 20.0 - tx;
                 f.text(
-                    "Hi! This is LWK Notch",
+                    "Hi! This is LwkNotch",
                     Rect::new(tx, r.y + 13.0, tw, 22.0),
                     14.0,
                     Weight::Semibold,
@@ -277,7 +277,7 @@ impl App {
             }
             Transient::Update { version, .. } => {
                 f.icon('\u{E896}', icon, 15.0, self.accent().with_alpha(a));
-                let label = format!("LWK Notch {version} is out");
+                let label = format!("LwkNotch {version} is out");
                 f.text(
                     &label,
                     Rect::new(text_x, r.y, r.right() - 70.0 - text_x, r.h),

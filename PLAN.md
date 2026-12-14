@@ -1,4 +1,4 @@
-# LWK Notch: plan and status
+# LwkNotch: plan and status
 
 A Dynamic-Island-style notch for Windows that **never gets in your way** and
 **costs almost nothing** to run.

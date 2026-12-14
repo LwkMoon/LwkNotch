@@ -1,4 +1,4 @@
-# Contributing to LWK Notch
+# Contributing to LwkNotch
 
 Thanks for helping! Bug reports, ideas and pull requests are all welcome.
 
