@@ -144,8 +144,8 @@ impl App {
                 f.fill_round(row, 9.0, Color::white(0.08 * a));
             }
             let ir = Rect::new(row.x + 8.0, row.cy() - 11.0, 22.0, 22.0);
-            match self.file_icon(&path) {
-                Some(img) => f.image(file_icon_id(&path), &img, ir, 4.0, a),
+            match self.file_icon(&path, ir.w) {
+                Some((img, id)) => f.image(id, &img, ir, 0.0, a),
                 None => f.icon('\u{E7C3}', ir, 14.0, Color::white(0.6 * a)),
             }
             let tx = ir.right() + 10.0;
@@ -190,11 +190,4 @@ impl App {
         f.text("Clear", clear, 11.0, Weight::Semibold, Align::Center, Color::white(0.6 * a));
         self.buttons.push((clear, Btn::ShelfClear));
     }
-}
-
-fn file_icon_id(path: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    ("shelf", path).hash(&mut h);
-    h.finish()
 }

@@ -525,6 +525,11 @@ impl Frame<'_> {
         if opacity <= 0.003 || img.width == 0 {
             return;
         }
+        // Snap to whole device pixels: an image placed between pixels gets
+        // smeared by filtering and looks blurry.
+        let s = self.g.dpi / 96.0;
+        let snap = |v: f32| (v * s).round() / s;
+        let r = Rect::new(snap(r.x), snap(r.y), snap(r.w), snap(r.h));
         unsafe {
             if !self.g.image_cache.contains_key(&id) {
                 // Keep the cache small: album art + a screenful of thumbnails.

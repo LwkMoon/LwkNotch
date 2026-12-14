@@ -7,29 +7,31 @@ use super::*;
 use crate::gfx::Image;
 use crate::shell;
 
-const ICON: f32 = 30.0;
+const ICON: f32 = 32.0;
 const PITCH: f32 = 44.0;
 const GLYPH_ADD: char = '\u{E710}';
 
-fn icon_id(path: &str) -> u64 {
+/// GPU cache id for a path's icon at a pixel size.
+pub(super) fn icon_id(path: &str, px: i32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    ("launch", path).hash(&mut h);
+    ("icon", path, px).hash(&mut h);
     h.finish()
 }
 
 impl App {
-    /// Shell icon for any file, cached.
-    pub(super) fn file_icon(&mut self, path: &str) -> Option<Arc<Image>> {
-        self.launcher_icon(path)
-    }
-
-    fn launcher_icon(&mut self, path: &str) -> Option<Arc<Image>> {
-        if !self.launch_icons.contains_key(path) {
-            let img = shell::icon(path, 48).map(Arc::new);
-            self.launch_icons.insert(path.to_string(), img);
+    /// Shell icon for any file, cached, fetched at exactly the pixel size it
+    /// will be drawn at (`dip` at the current scale) so it stays sharp:
+    /// resampling a bigger icon down is what made them blurry.
+    /// Returns the image and its cache id.
+    pub(super) fn file_icon(&mut self, path: &str, dip: f32) -> Option<(Arc<Image>, u64)> {
+        let px = (dip * self.mon.scale).round().max(1.0) as i32;
+        let key = format!("{px}|{path}");
+        if !self.launch_icons.contains_key(&key) {
+            let img = shell::icon(path, px).map(Arc::new);
+            self.launch_icons.insert(key.clone(), img);
         }
-        self.launch_icons.get(path).cloned().flatten()
+        self.launch_icons.get(&key).cloned().flatten().map(|img| (img, icon_id(path, px)))
     }
 
     pub(super) fn draw_launch_row(&mut self, f: &mut Frame, row: Rect, a: f32) {
@@ -47,8 +49,8 @@ impl App {
                 f.fill_round(cell, 10.0, Color::white(0.1 * a));
             }
             let ir = Rect::new(cell.cx() - ICON / 2.0, iy, ICON, ICON);
-            match self.launcher_icon(path) {
-                Some(img) => f.image(icon_id(path), &img, ir, 6.0, a),
+            match self.file_icon(path, ICON) {
+                Some((img, id)) => f.image(id, &img, ir, 0.0, a),
                 None => f.icon('\u{E7AC}', ir, 18.0, Color::white(0.6 * a)),
             }
             if hovered {
@@ -109,7 +111,7 @@ impl App {
     pub(super) fn remove_launcher(&mut self, i: usize) {
         if i < self.s.launchers.len() {
             let p = self.s.launchers.remove(i);
-            self.launch_icons.remove(&p);
+            self.launch_icons.retain(|k, _| !k.ends_with(&format!("|{p}")));
             settings::save(&self.s);
             self.hovered_btn = None;
             self.dirty = true;

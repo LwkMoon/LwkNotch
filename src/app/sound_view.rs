@@ -68,9 +68,9 @@ impl App {
             f.fill_circle(mute_r.cx(), mute_r.cy(), 13.0, Color::white(0.1 * a));
         }
         match icon {
-            Some((path, id)) => match self.file_icon(&path) {
-                Some(img) => {
-                    f.image(id, &img, Rect::new(mute_r.cx() - 9.0, mute_r.cy() - 9.0, 18.0, 18.0), 3.0, a * if muted { 0.4 } else { 1.0 })
+            Some((path, _)) => match self.file_icon(&path, 18.0) {
+                Some((img, id)) => {
+                    f.image(id, &img, Rect::new(mute_r.cx() - 9.0, mute_r.cy() - 9.0, 18.0, 18.0), 0.0, a * if muted { 0.4 } else { 1.0 })
                 }
                 None => f.icon('\u{E7F5}', mute_r, 12.0, Color::white(0.7 * a)),
             },
