@@ -55,6 +55,15 @@ unsafe fn bitmap_to_image(hbmp: HBITMAP) -> Option<Image> {
             for p in px.as_chunks_mut::<4>().0 {
                 p[3] = 255;
             }
+        } else {
+            // The shell gives straight alpha; Direct2D wants it premultiplied,
+            // otherwise soft edges come out as bright, jagged halos.
+            for p in px.as_chunks_mut::<4>().0 {
+                let a = p[3] as u32;
+                for c in &mut p[..3] {
+                    *c = ((*c as u32 * a + 127) / 255) as u8;
+                }
+            }
         }
         Some(Image { width: w as u32, height: h as u32, pixels: px })
     }
@@ -122,4 +131,22 @@ pub fn pick_files(owner: HWND, title: &str, filters: &[(&str, &str)], start_dir:
 pub fn start_menu_programs() -> Option<String> {
     let base = std::env::var("APPDATA").ok()?;
     Some(format!("{base}\\Microsoft\\Windows\\Start Menu\\Programs"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore] // needs a desktop session with Chrome installed
+    fn icon_sizes_and_alpha() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        }
+        let p = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Google Chrome.lnk";
+        for px in [18, 22, 32, 48] {
+            let img = super::icon(p, px).unwrap();
+            assert_eq!((img.width, img.height), (px as u32, px as u32));
+            // Premultiplied: no color channel may exceed alpha.
+            assert!(img.pixels.as_chunks::<4>().0.iter().all(|q| q[0] <= q[3] && q[1] <= q[3] && q[2] <= q[3]));
+        }
+    }
 }
