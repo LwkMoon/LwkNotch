@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/LwkMoon/LwkNotch/main/docs/screenshots/home.png" width="560" alt="LWK Notch"></p>
+<p align="center"><img src="https://github.com/LwkMoon/LwkNotch/blob/main/docs/screenshots/home.png?raw=true" width="560" alt="LWK Notch"></p>
 
 **The first release of LWK Notch: a Dynamic-Island-style notch for Windows that gets out of your way.**
 
