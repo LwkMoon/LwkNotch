@@ -21,6 +21,8 @@ pub enum AccentSource {
     Custom,
     /// The accent picked in Windows' personalization settings.
     Windows,
+    /// The colour of the album art while music plays (otherwise `accent_color`).
+    Album,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -117,7 +119,8 @@ pub struct Settings {
     pub break_minutes: u32,
     /// Highlight color, e.g. "#D97757" (Claude orange) or "#0A84FF".
     pub accent_color: String,
-    /// "custom" (accent_color) or "windows" (the Windows accent colour).
+    /// "custom" (accent_color), "windows" (the Windows accent colour) or
+    /// "album" (the album art's colour while music plays).
     pub accent_source: AccentSource,
     /// Colour theme: midnight, graphite, ocean, forest, rose, sunset, lavender, mono.
     pub theme: String,

@@ -37,6 +37,10 @@ pub struct MediaInfo {
     pub accent: Option<Color>,
     pub can_prev: bool,
     pub can_next: bool,
+    /// The app playing ("Spotify", "Chrome"...), "" if unknown.
+    pub source: String,
+    /// Its exe, for the icon (None for Store apps or when it can't be found).
+    pub source_path: Option<String>,
 }
 
 impl MediaInfo {
@@ -141,7 +145,12 @@ impl Worker {
                                 let _ = b.session.RemovePlaybackInfoChanged(b.tokens[1]);
                                 let _ = b.session.RemoveTimelinePropertiesChanged(b.tokens[2]);
                             }
+                            let mut info = self.info.lock().unwrap();
+                            (info.source, info.source_path) = (String::new(), None);
                             if let Some(s) = current {
+                                let aumid = s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+                                info.source = source_name(&aumid);
+                                info.source_path = source_exe(&aumid).and_then(|exe| find_process(&exe));
                                 bound = Some(self.bind(s));
                             }
                         }
@@ -240,6 +249,94 @@ impl Worker {
     }
 }
 
+/// The app behind a media session, from its AppUserModelID:
+/// "Spotify.exe", "Chrome", "MSEdge", "308046B0AF4A39CB" (Firefox),
+/// "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"...
+pub fn source_name(aumid: &str) -> String {
+    let lower = aumid.to_lowercase();
+    let known = [
+        ("spotify", "Spotify"),
+        ("msedge", "Edge"),
+        ("chrome", "Chrome"),
+        ("firefox", "Firefox"),
+        ("308046b0af4a39cb", "Firefox"),
+        ("opera", "Opera"),
+        ("brave", "Brave"),
+        ("vivaldi", "Vivaldi"),
+        ("vlc", "VLC"),
+        ("zunemusic", "Media Player"),
+        ("zunevideo", "Films & TV"),
+        ("applemusic", "Apple Music"),
+        ("itunes", "iTunes"),
+        ("foobar2000", "foobar2000"),
+        ("musicbee", "MusicBee"),
+        ("aimp", "AIMP"),
+        ("discord", "Discord"),
+        ("deezer", "Deezer"),
+        ("tidal", "TIDAL"),
+        ("youtube", "YouTube Music"),
+    ];
+    if let Some((_, n)) = known.iter().find(|(k, _)| lower.contains(k)) {
+        return n.to_string();
+    }
+    // "Publisher.AppName_hash!App" → "AppName"; "player.exe" → "Player".
+    let base = aumid.split('!').next().unwrap_or("");
+    let base = base.split('_').next().unwrap_or(base);
+    let base = base.strip_suffix(".exe").or_else(|| base.strip_suffix(".EXE")).unwrap_or(base);
+    let base = base.rsplit('.').next().unwrap_or(base);
+    if base.is_empty() || base.chars().all(|c| c.is_ascii_hexdigit()) {
+        return String::new();
+    }
+    let mut c = base.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
+/// The exe name to look for, when the session belongs to a desktop app.
+fn source_exe(aumid: &str) -> Option<String> {
+    let lower = aumid.to_lowercase();
+    if lower.contains('!') {
+        return None; // Store app
+    }
+    if lower.ends_with(".exe") {
+        return Some(lower.rsplit(['\\', '/']).next().unwrap_or(&lower).to_string());
+    }
+    Some(match lower.as_str() {
+        "308046b0af4a39cb" => "firefox.exe".to_string(),
+        s if !s.is_empty() && !s.contains(['.', '\\', ' ']) => format!("{s}.exe"),
+        _ => return None,
+    })
+}
+
+/// Full path of a running process by exe name.
+fn find_process(exe: &str) -> Option<String> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut found = None;
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                let name = String::from_utf16_lossy(&e.szExeFile[..len]);
+                if name.eq_ignore_ascii_case(exe)
+                    && let Some(p) = crate::mixer::process_path(e.th32ProcessID)
+                {
+                    found = Some(p);
+                    break;
+                }
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+        found
+    }
+}
+
 /// An event handler that just forwards a command to the worker.
 fn handler<S: RuntimeType + 'static, A: RuntimeType + 'static>(tx: Sender<Cmd>, cmd: fn() -> Cmd) -> TypedEventHandler<S, A> {
     TypedEventHandler::new(move |_, _| {
@@ -303,4 +400,30 @@ fn accent_color(img: &Image) -> Color {
     let mean = (r + g + b) / 3.0;
     let sat = |c: f32| ((mean + (c - mean) * 1.6) * l).clamp(0.25, 1.0);
     Color::rgba(sat(r), sat(g), sat(b), 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{source_exe, source_name};
+
+    #[test]
+    fn names_from_app_ids() {
+        assert_eq!(source_name("Spotify.exe"), "Spotify");
+        assert_eq!(source_name("Chrome"), "Chrome");
+        assert_eq!(source_name("MSEdge"), "Edge");
+        assert_eq!(source_name("308046B0AF4A39CB"), "Firefox");
+        assert_eq!(source_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), "Media Player");
+        assert_eq!(source_name("Contoso.CoolPlayer_abc123!App"), "CoolPlayer");
+        assert_eq!(source_name("winamp.exe"), "Winamp");
+        assert_eq!(source_name("ABCDEF0123"), "");
+        assert_eq!(source_name(""), "");
+    }
+
+    #[test]
+    fn exe_names() {
+        assert_eq!(source_exe("Spotify.exe").as_deref(), Some("spotify.exe"));
+        assert_eq!(source_exe("Chrome").as_deref(), Some("chrome.exe"));
+        assert_eq!(source_exe("308046B0AF4A39CB").as_deref(), Some("firefox.exe"));
+        assert_eq!(source_exe("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), None);
+    }
 }

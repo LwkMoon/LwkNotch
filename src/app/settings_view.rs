@@ -230,10 +230,11 @@ impl App {
                 self.s.accent_color = hex.to_string();
                 self.s.accent_source = AccentSource::Custom;
             }
-            None => {
+            None if i == ACCENTS.len() => {
                 self.windows_accent = crate::theme::windows_accent();
                 self.s.accent_source = AccentSource::Windows;
             }
+            None => self.s.accent_source = AccentSource::Album,
         }
         settings::save(&self.s);
         self.dirty = true;
@@ -244,18 +245,22 @@ impl App {
         f.text(label, Rect::new(row.x + 8.0, row.y, 120.0, 26.0), 12.0, Weight::Regular, Align::Left, Color::white(0.88 * a));
         let current_theme = crate::theme::index(&self.s.theme);
         let windows = self.s.accent_source == AccentSource::Windows;
-        let current_accent = if windows {
-            ACCENTS.len()
-        } else {
-            ACCENTS.iter().position(|(h, _)| h.eq_ignore_ascii_case(self.s.accent_color.trim())).unwrap_or(usize::MAX)
+        let album = self.s.accent_source == AccentSource::Album;
+        let current_accent = match self.s.accent_source {
+            AccentSource::Windows => ACCENTS.len(),
+            AccentSource::Album => ACCENTS.len() + 1,
+            AccentSource::Custom => {
+                ACCENTS.iter().position(|(h, _)| h.eq_ignore_ascii_case(self.s.accent_color.trim())).unwrap_or(usize::MAX)
+            }
         };
         let (count, step, size) = match kind {
             Swatch::Theme => (THEMES.len(), 40.0, 28.0),
-            Swatch::Accent => (ACCENTS.len() + 1, 34.0, 22.0),
+            Swatch::Accent => (ACCENTS.len() + 2, 34.0, 22.0),
         };
         let mut name = match kind {
             Swatch::Theme => THEMES[current_theme].name.to_string(),
             Swatch::Accent if windows => "Windows".to_string(),
+            Swatch::Accent if album => "Album art".to_string(),
             Swatch::Accent => ACCENTS.get(current_accent).map_or_else(|| self.s.accent_color.clone(), |(_, n)| n.to_string()),
         };
         let cy = row.y + 26.0 + 16.0;
@@ -290,6 +295,19 @@ impl App {
                         f.fill_circle(cx, cy, size / 2.0, c.with_alpha(a));
                         if hover {
                             name = n.to_string();
+                        }
+                    } else if i == ACCENTS.len() + 1 {
+                        // Album: the cover's colour while music plays, a note otherwise.
+                        f.fill_circle(cx, cy, size / 2.0, Color::white(0.1 * a));
+                        match self.info.accent.filter(|_| self.info.has_session) {
+                            Some(c) => {
+                                f.fill_circle(cx, cy, size / 2.0 - 4.0, c.with_alpha(a));
+                                f.icon(GLYPH_MUSIC, Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0), 8.0, Color::black(0.7 * a));
+                            }
+                            None => f.icon(GLYPH_MUSIC, Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0), 10.0, Color::white(0.7 * a)),
+                        }
+                        if hover {
+                            name = "Album art".to_string();
                         }
                     } else {
                         // Windows: four little squares in its accent colour.

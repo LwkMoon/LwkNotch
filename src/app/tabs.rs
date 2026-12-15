@@ -81,19 +81,25 @@ impl App {
                 f.icon(GLYPH_MUSIC, art, 30.0, Color::white(0.5 * a));
             }
         }
+        // The app that's playing, as a small badge on the cover.
+        if let Some(path) = self.info.source_path.clone()
+            && let Some((img, id)) = self.file_icon(&path, 18.0)
+        {
+            let (bx, by) = (art.right() - 13.0, art.bottom() - 13.0);
+            f.fill_circle(bx, by, 13.0, Color::black(0.75 * a));
+            f.image(id, &img, Rect::new(bx - 9.0, by - 9.0, 18.0, 18.0), 0.0, a);
+        }
 
         let col_x = art.right() + 16.0;
         let col_w = r.right() - pad - col_x;
         let title = if self.info.title.is_empty() { "Unknown title" } else { &self.info.title };
         f.text(title, Rect::new(col_x, content_y + 2.0, col_w, 22.0), 15.0, Weight::Semibold, Align::Left, Color::white(0.96 * a));
-        f.text(
-            &self.info.artist,
-            Rect::new(col_x, content_y + 24.0, col_w, 18.0),
-            12.5,
-            Weight::Regular,
-            Align::Left,
-            Color::white(0.58 * a),
-        );
+        let byline = match (self.info.artist.is_empty(), self.info.source.is_empty()) {
+            (_, true) => self.info.artist.clone(),
+            (true, false) => self.info.source.clone(),
+            (false, false) => format!("{}  ·  {}", self.info.artist, self.info.source),
+        };
+        f.text(&byline, Rect::new(col_x, content_y + 24.0, col_w, 18.0), 12.5, Weight::Regular, Align::Left, Color::white(0.58 * a));
 
         // Progress.
         let accent = self.info.accent.unwrap_or(Color::white(0.9));

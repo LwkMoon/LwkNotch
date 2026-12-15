@@ -47,8 +47,10 @@ notch covers your tabs. LwkNotch never does that:
 
 And also:
 
-- **Media controls** for Spotify, browsers, VLC… with album art, a progress
-  bar you can click to seek, and an animated sound-wave on the small notch.
+- **Media controls** for Spotify, browsers, VLC… with album art, the app
+  that's playing, a progress bar you can click to seek, and an animated
+  sound-wave on the small notch. Pick **Album art** as the accent and the
+  notch takes the colour of whatever's playing.
   Scroll over the small notch to change the volume.
 - **Quick Snip** (`Alt+Shift+S` or the ✂ button): freeze the screen, drag a box,
   and it's on your clipboard, with Save and Show in folder buttons.
@@ -138,7 +140,7 @@ Highlights:
 | `glass_tint` | `0.86` | Darkness of the glass, 0–1 |
 | `theme` | `"midnight"` | Colour theme: `midnight`, `graphite`, `ocean`, `forest`, `rose`, `sunset`, `lavender`, `mono` |
 | `accent_color` | `"#D97757"` | Highlight color (today, timer, buttons) |
-| `accent_source` | `"custom"` | `"custom"` (uses `accent_color`) or `"windows"` (follows the Windows accent colour) |
+| `accent_source` | `"custom"` | `"custom"` (uses `accent_color`), `"windows"` (the Windows accent colour) or `"album"` (the album art's colour while music plays) |
 | `glow` | `false` | Thin accent glow around the notch; pop-ups glow in their own colour |
 | `animation_speed` | `1.0` | Relaxed 0.7 · Normal 1.0 · Snappy 1.4 |
 | `ui_scale` | `1.0` | Overall size (Small 0.9 · Normal 1.0 · Large 1.15 · Larger 1.3) |

@@ -912,6 +912,7 @@ impl App {
         let custom = || theme::parse_hex(&self.s.accent_color).unwrap_or(CLAUDE);
         match self.s.accent_source {
             AccentSource::Windows => self.windows_accent.unwrap_or_else(custom),
+            AccentSource::Album => self.info.accent.filter(|_| self.info.has_session).unwrap_or_else(custom),
             AccentSource::Custom => custom(),
         }
     }
