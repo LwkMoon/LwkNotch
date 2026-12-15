@@ -226,9 +226,7 @@ impl App {
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
             Transient::AudioDevice(name) => {
-                let headphones =
-                    ["head", "ear", "buds", "airpods", "hands-free", "wh-", "wf-"].iter().any(|k| name.to_lowercase().contains(k));
-                f.icon(if headphones { '\u{E7F6}' } else { '\u{E7F5}' }, icon, 15.0, Color::white(0.95 * a));
+                f.icon(output_glyph(name), icon, 15.0, Color::white(0.95 * a));
                 let tw = f.measure("Playing on", 12.5, Weight::Regular) + 8.0;
                 f.text("Playing on", Rect::new(text_x, r.y, tw, r.h), 12.5, Weight::Regular, Align::Left, Color::white(0.6 * a));
                 f.text(

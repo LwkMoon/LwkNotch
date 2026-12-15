@@ -90,6 +90,89 @@ impl IMMNotificationClient_Impl for DeviceWatcher_Impl {
     }
 }
 
+/// An active output device.
+#[derive(Clone, Debug)]
+pub struct Output {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+}
+
+/// Active output devices, the default one marked. Call with COM initialized.
+pub fn outputs() -> Vec<Output> {
+    unsafe {
+        let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
+            return Vec::new();
+        };
+        let default_id = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia).ok().and_then(|d| device_id(&d));
+        let Ok(list) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return Vec::new() };
+        let n = list.GetCount().unwrap_or(0);
+        let mut out = Vec::new();
+        for i in 0..n {
+            let Ok(dev) = list.Item(i) else { continue };
+            let (Some(id), Some(name)) = (device_id(&dev), device_name(&dev)) else { continue };
+            out.push(Output { default: default_id.as_deref() == Some(id.as_str()), id, name });
+        }
+        out
+    }
+}
+
+fn device_id(dev: &IMMDevice) -> Option<String> {
+    unsafe {
+        let p = dev.GetId().ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        s
+    }
+}
+
+/// Windows' own (undocumented but long-stable) interface for picking the
+/// default device: what the Sound control panel and every switcher use.
+mod policy {
+    #![allow(non_snake_case, dead_code)]
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::Media::Audio::ERole;
+    use windows::core::*;
+
+    #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+    pub unsafe trait IPolicyConfig: IUnknown {
+        pub fn GetMixFormat(&self, id: PCWSTR, format: *mut *mut core::ffi::c_void) -> HRESULT;
+        pub fn GetDeviceFormat(&self, id: PCWSTR, default: i32, format: *mut *mut core::ffi::c_void) -> HRESULT;
+        pub fn ResetDeviceFormat(&self, id: PCWSTR) -> HRESULT;
+        pub fn SetDeviceFormat(&self, id: PCWSTR, endpoint: *mut core::ffi::c_void, mix: *mut core::ffi::c_void) -> HRESULT;
+        pub fn GetProcessingPeriod(&self, id: PCWSTR, default: i32, period: *mut i64, min: *mut i64) -> HRESULT;
+        pub fn SetProcessingPeriod(&self, id: PCWSTR, period: *mut i64) -> HRESULT;
+        pub fn GetShareMode(&self, id: PCWSTR, mode: *mut core::ffi::c_void) -> HRESULT;
+        pub fn SetShareMode(&self, id: PCWSTR, mode: *mut core::ffi::c_void) -> HRESULT;
+        pub fn GetPropertyValue(&self, id: PCWSTR, fx: i32, key: *const PROPERTYKEY, value: *mut core::ffi::c_void) -> HRESULT;
+        pub fn SetPropertyValue(&self, id: PCWSTR, fx: i32, key: *const PROPERTYKEY, value: *mut core::ffi::c_void) -> HRESULT;
+        pub fn SetDefaultEndpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
+        pub fn SetEndpointVisibility(&self, id: PCWSTR, visible: i32) -> HRESULT;
+    }
+}
+use policy::IPolicyConfig;
+
+const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+
+/// Make `id` the default output for every role. The device watcher then
+/// shows the "Playing on ..." pop-up as usual.
+pub fn set_default_output(id: String) {
+    std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(policy) = CoCreateInstance::<_, IPolicyConfig>(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL) else {
+            log!("audio: no policy config");
+            return;
+        };
+        let wide = HSTRING::from(id.as_str());
+        for role in [eConsole, eMultimedia, eCommunications] {
+            let hr = policy.SetDefaultEndpoint(PCWSTR(wide.as_ptr()), role);
+            if hr.is_err() {
+                log!("audio: switch failed {hr:?}");
+            }
+        }
+    });
+}
+
 /// Change the master volume by `delta` (-1..1). The change notification then
 /// shows the volume pop-up as usual.
 pub fn nudge(delta: f32) {

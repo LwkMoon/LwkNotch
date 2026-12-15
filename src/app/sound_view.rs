@@ -123,8 +123,68 @@ impl App {
             );
             return;
         };
-        let master = Rect::new(r.x + pad, top, r.w - pad * 2.0, 40.0);
-        self.slider_row(f, master, Slider::Master, &device, None, muted, a);
+        // Output device: click to pick another one.
+        let out = Rect::new(r.x + pad, top, r.w - pad * 2.0, 28.0);
+        let open = self.sound_outputs.is_some();
+        if open || self.hovered_btn == Some(Btn::OutputMenu) {
+            f.fill_round(out, 9.0, Color::white(if open { 0.1 } else { 0.07 } * a));
+        }
+        f.icon(output_glyph(&device), Rect::new(out.x + 8.0, out.y, 18.0, out.h), 12.0, Color::white(0.85 * a));
+        f.text("Output", Rect::new(out.x + 32.0, out.y, 60.0, out.h), 11.5, Weight::Regular, Align::Left, Color::white(0.5 * a));
+        f.text(
+            &device,
+            Rect::new(out.x + 86.0, out.y, out.w - 86.0 - 30.0, out.h),
+            12.0,
+            Weight::Semibold,
+            Align::Left,
+            Color::white(0.92 * a),
+        );
+        let chevron = if open { '\u{E70E}' } else { '\u{E70D}' };
+        f.icon(chevron, Rect::new(out.right() - 26.0, out.y, 18.0, out.h), 9.0, Color::white(0.6 * a));
+        self.buttons.push((out, Btn::OutputMenu));
+
+        if let Some(outputs) = self.sound_outputs.clone() {
+            let mut y = out.bottom() + 6.0;
+            if outputs.is_empty() {
+                f.text(
+                    "No output devices",
+                    Rect::new(r.x, y + 20.0, r.w, 20.0),
+                    12.0,
+                    Weight::Regular,
+                    Align::Center,
+                    Color::white(0.45 * a),
+                );
+            }
+            for (i, o) in outputs.iter().enumerate() {
+                if y + 30.0 > r.bottom() - 6.0 {
+                    break;
+                }
+                let row = Rect::new(out.x, y, out.w, 30.0);
+                let btn = Btn::Output(i);
+                if self.hovered_btn == Some(btn) {
+                    f.fill_round(row, 9.0, Color::white(0.08 * a));
+                }
+                let c = if o.default { self.accent() } else { Color::white(0.85) };
+                f.icon(output_glyph(&o.name), Rect::new(row.x + 8.0, row.y, 18.0, row.h), 12.0, c.with_alpha(a));
+                f.text(
+                    &o.name,
+                    Rect::new(row.x + 32.0, row.y, row.w - 64.0, row.h),
+                    12.0,
+                    if o.default { Weight::Semibold } else { Weight::Regular },
+                    Align::Left,
+                    Color::white(0.9 * a),
+                );
+                if o.default {
+                    f.icon('\u{E73E}', Rect::new(row.right() - 28.0, row.y, 18.0, row.h), 11.0, self.accent().with_alpha(a));
+                }
+                self.buttons.push((row, btn));
+                y += 32.0;
+            }
+            return;
+        }
+
+        let master = Rect::new(r.x + pad, out.bottom() + 2.0, r.w - pad * 2.0, 40.0);
+        self.slider_row(f, master, Slider::Master, "Volume", None, muted, a);
         f.fill_rect(Rect::new(r.x + pad, master.bottom() + 4.0, r.w - pad * 2.0, 1.0), Color::white(0.08 * a));
 
         let list = Rect::new(r.x + pad, master.bottom() + 10.0, r.w - pad * 2.0, r.bottom() - master.bottom() - 24.0);

@@ -350,6 +350,8 @@ enum Btn {
     SoundPanel,
     Slider(Slider),
     Mute(Slider),
+    OutputMenu,
+    Output(usize),
     OpenSettingsFile,
     SnipSave,
     SnipCopy,
@@ -543,6 +545,8 @@ pub struct App {
     slider_drag: Option<(Slider, Rect)>,
     slider_tracks: Vec<(Slider, Rect)>,
     sound_scroll: f32,
+    /// Output devices while the device picker in the Sound panel is open.
+    sound_outputs: Option<Vec<audio::Output>>,
 }
 
 impl App {
@@ -672,6 +676,7 @@ impl App {
                 slider_drag: None,
                 slider_tracks: Vec::new(),
                 sound_scroll: 0.0,
+                sound_outputs: None,
             };
             app.schedule_reminder();
             // First run: say hello and explain how to open it.
@@ -1159,6 +1164,9 @@ impl App {
                 self.dirty = true;
             }
             Ev::AudioDevice => {
+                if self.tab == Tab::Sound {
+                    self.refresh_mixer();
+                }
                 if let Some(name) = audio::take_device_change()
                     && self.s.volume_hud
                 {
@@ -1594,10 +1602,24 @@ impl App {
                         self.prev_tab = self.tab;
                     }
                     self.sound_scroll = 0.0;
+                    self.sound_outputs = None;
                     self.select_tab(Tab::Sound);
                 }
             }
             Btn::Mute(s) => self.toggle_mute(s),
+            Btn::OutputMenu => {
+                self.sound_outputs = match self.sound_outputs {
+                    Some(_) => None,
+                    None => Some(audio::outputs()),
+                };
+            }
+            Btn::Output(i) => {
+                if let Some(o) = self.sound_outputs.take().and_then(|v| v.into_iter().nth(i))
+                    && !o.default
+                {
+                    audio::set_default_output(o.id);
+                }
+            }
             Btn::Slider(_) => {}
             Btn::Choice(c) => self.cycle_choice(c),
             Btn::Theme(i) => self.pick_theme(i),

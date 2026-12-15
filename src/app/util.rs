@@ -157,6 +157,13 @@ pub(super) fn open_settings_file() {
     }
 }
 
+/// Headphones or speaker icon for an output device name.
+pub(super) fn output_glyph(name: &str) -> char {
+    let n = name.to_lowercase();
+    let headphones = ["head", "ear", "buds", "airpods", "hands-free", "wh-", "wf-"].iter().any(|k| n.contains(k));
+    if headphones { '\u{E7F6}' } else { '\u{E7F5}' }
+}
+
 /// Clipboard search: case-insensitive match on the whole text; images only
 /// show while the search is empty. `query` must already be lowercase.
 pub(super) fn clip_matches_query(data: &crate::clipboard::ClipData, query: &str) -> bool {

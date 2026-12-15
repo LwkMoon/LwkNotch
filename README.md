@@ -42,7 +42,7 @@ notch covers your tabs. LwkNotch never does that:
 | <img src="docs/screenshots/calendar.png" width="420"> | **Calendar:** month view plus your agenda, from Google or Outlook calendar links (recurring events included), and a reminder pop-up 5 minutes before each event. The next event also shows on Home. |
 | <img src="docs/screenshots/focus.png" width="420"> | **Focus:** a Pomodoro timer (the countdown stays on the small notch) and a quick note. |
 | <img src="docs/screenshots/github.png" width="420"> | **GitHub:** anyone's contribution graph, yearly total and streaks. Just type a username, no login. |
-| <img src="docs/screenshots/sound.png" width="420"> | **Volume mixer:** master volume for your output device and a slider for every app playing sound, with mute. |
+| <img src="docs/screenshots/sound.png" width="420"> | **Volume mixer:** switch the output device (speakers, headphones) in one click, master volume and a slider for every app playing sound, with mute. |
 | <img src="docs/screenshots/settings.png" width="420"> | **Settings in the notch:** every feature has an on/off switch, plus size and monitor choices. **Themes:** eight colour themes, accent swatches or your Windows accent colour, an optional glow and three animation speeds, all applied live. |
 
 And also:
