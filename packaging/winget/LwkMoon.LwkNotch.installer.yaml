@@ -12,6 +12,6 @@ ReleaseDate: 2026-12-15
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/LwkMoon/LwkNotch/releases/download/v0.2.0/LwkNotch-Setup-0.2.0.exe
-    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    InstallerSha256: 92C704793F13A2484F1146853EA78730FAEF3D9A6E967015B2B86CF8CFFCF13C
 ManifestType: installer
 ManifestVersion: 1.6.0
