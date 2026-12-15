@@ -51,6 +51,7 @@ The app isn't code-signed yet, so Windows SmartScreen may warn you. Choose **Mor
 |---|---|
 | `LwkNotch-Setup-0.2.0.exe` | Installer (recommended) |
 | `LwkNotch-Setup-0.2.0.exe.sha256` | Installer checksum (used by one-click updates) |
+| `LwkNotch-Setup.exe` | The same installer under a fixed name (always the latest) |
 | `lwknotch.exe` | The app on its own (portable) |
 | `lwknotch-v0.2.0-windows-x64.zip` | The portable exe with README and license |
 | `lwknotch.exe.sha256` | Checksum of the portable exe |

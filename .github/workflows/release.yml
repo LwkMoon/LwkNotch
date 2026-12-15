@@ -36,6 +36,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $setup = "dist/LwkNotch-Setup-$version.exe"
           (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii "$setup.sha256"
+          # Same installer under a fixed name: releases/latest/download/LwkNotch-Setup.exe
+          # always gets the newest one (the website's download button).
+          Copy-Item $setup dist/LwkNotch-Setup.exe
           "SETUP=$setup" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - uses: softprops/action-gh-release@v2
         with:
@@ -45,6 +48,7 @@ jobs:
             lwknotch-${{ github.ref_name }}-windows-x64.zip
             ${{ env.SETUP }}
             ${{ env.SETUP }}.sha256
+            dist/LwkNotch-Setup.exe
           draft: true
           body_path: docs/release-notes-${{ github.ref_name }}.md
           fail_on_unmatched_files: true

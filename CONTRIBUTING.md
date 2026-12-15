@@ -64,7 +64,7 @@ Use the `log!` macro to add your own lines; it costs nothing when logging is off
 
 The release workflow builds `lwknotch.exe`, a zip, the installer
 (`LwkNotch-Setup-x.y.z.exe`, from `packaging/installer/lwknotch.iss` with Inno
-Setup) and SHA-256 checksums, and creates a **draft** GitHub release with
+Setup, plus a copy named `LwkNotch-Setup.exe` that the website links to) and SHA-256 checksums, and creates a **draft** GitHub release with
 those notes. The installer's checksum file is what one-click updates verify
 against, so keep both assets in every release. Check it, then publish it.
 Finally, update the version and hash in `packaging/scoop/lwknotch.json`, and
