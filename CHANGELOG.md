@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 (2026-12-15)
+
+### Install
+- The C runtime is now built into the exe, so LwkNotch installs and runs on
+  PCs without the Microsoft Visual C++ Redistributable. Before, Windows showed
+  a "VCRUNTIME140.dll was not found" error there.
+
 ## 0.2.1 (2026-12-15)
 
 ### Install and updates
