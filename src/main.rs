@@ -24,6 +24,7 @@ mod media;
 mod mic;
 mod mixer;
 mod mousehook;
+mod ocr;
 mod osd;
 mod power;
 mod privacy;

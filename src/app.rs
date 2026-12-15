@@ -41,7 +41,7 @@ mod util;
 use edit::{Edit, Field};
 use focus::{Mode, Timer};
 use settings_view::Opt;
-use snip_ui::{Shot, SnipSession};
+use snip_ui::{Shot, SnipSession, TextRead};
 use sound_view::Slider;
 use util::*;
 
@@ -76,6 +76,7 @@ const WM_APP_UPDATE: u32 = WM_APP + 17;
 const WM_APP_MIC: u32 = WM_APP + 18;
 /// Sent by `lwknotch --quit` (the installer) to close the app cleanly.
 pub const WM_APP_QUIT: u32 = WM_APP + 19;
+const WM_APP_OCR: u32 = WM_APP + 20;
 pub const WINDOW_CLASS: PCWSTR = w!("LwkNotchWindow");
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
@@ -142,6 +143,7 @@ enum Ev {
     WindowsAccent,
     Mic,
     Quit,
+    Ocr,
 }
 
 thread_local! {
@@ -198,6 +200,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_APP_UPDATE => push(Ev::Update(wp.0)),
             WM_APP_MIC => push(Ev::Mic),
             WM_APP_QUIT => push(Ev::Quit),
+            WM_APP_OCR => push(Ev::Ocr),
             WM_LBUTTONDOWN => push(Ev::MouseDown(lo(lp), hi(lp))),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
@@ -325,6 +328,8 @@ enum Transient {
         rgb: [u8; 3],
         format: Option<crate::colour::Format>,
     },
+    /// Text from screen finished.
+    Text(TextRead),
     /// `busy`: downloading / installing after a click.
     Update {
         release: crate::updates::Release,
@@ -346,6 +351,7 @@ impl Transient {
             Transient::Update { .. } => (340.0, 44.0),
             Transient::Awake(_) => (330.0, 44.0),
             Transient::Colour { .. } => (440.0, 84.0),
+            Transient::Text(_) => (460.0, 44.0),
             _ => (300.0, 44.0),
         }
     }
@@ -941,6 +947,10 @@ impl App {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_MIC as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_AWAKE as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_COLOUR as i32);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_TEXT as i32);
+            if let Some((mods, vk)) = parse_hotkey(&self.s.text_hotkey) {
+                let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_TEXT as i32, mods | MOD_NOREPEAT, vk);
+            }
             if let Some((mods, vk)) = parse_hotkey(&self.s.colour_hotkey) {
                 let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_COLOUR as i32, mods | MOD_NOREPEAT, vk);
             }
@@ -1441,6 +1451,7 @@ impl App {
             }
             Ev::Hotkey(HOTKEY_AWAKE) => self.toggle_awake(),
             Ev::Hotkey(HOTKEY_COLOUR) => self.start_colour_pick(),
+            Ev::Hotkey(HOTKEY_TEXT) => self.start_text_pick(),
             Ev::Hotkey(_) => {}
             ev @ (Ev::SnipDown(..) | Ev::SnipMove(..) | Ev::SnipUp(..) | Ev::SnipCancel | Ev::SnipKey(_)) => self.on_snip_event(ev),
             Ev::Wifi(kind) => {
@@ -1482,6 +1493,7 @@ impl App {
             }
             Ev::Settings => self.reload_settings(),
             Ev::Quit => self.quit(),
+            Ev::Ocr => self.on_ocr(),
             Ev::Mic => {
                 let (present, muted) = crate::mic::state();
                 let (was_present, was_muted) = self.mic;
@@ -1874,6 +1886,11 @@ impl App {
         const ID_QUIET: u32 = 20;
         const ID_AWAKE: u32 = 21;
         const ID_COLOUR: u32 = 22;
+        const ID_TEXT: u32 = 23;
+        let text_label = match parse_hotkey(&self.s.text_hotkey) {
+            Some(_) => format!("Copy text from screen\t{}", self.s.text_hotkey.trim()),
+            None => "Copy text from screen".to_string(),
+        };
         let colour_label = match parse_hotkey(&self.s.colour_hotkey) {
             Some(_) => format!("Pick a colour\t{}", self.s.colour_hotkey.trim()),
             None => "Pick a colour".to_string(),
@@ -1898,6 +1915,7 @@ impl App {
             tray::Item::Action { id: ID_OPEN, label: "Open the notch\tAlt+Shift+N", checked: false, enabled: true },
             tray::Item::Action { id: ID_SNIP, label: "Quick Snip\tAlt+Shift+S", checked: false, enabled: true },
             tray::Item::Action { id: ID_COLOUR, label: &colour_label, checked: false, enabled: true },
+            tray::Item::Action { id: ID_TEXT, label: &text_label, checked: false, enabled: true },
             tray::Item::Action { id: ID_PANEL, label: "Settings…", checked: false, enabled: true },
             tray::Item::Action { id: ID_AWAKE, label: &awake_label, checked: self.awake.is_some(), enabled: true },
             tray::Item::Action { id: ID_QUIET, label: "Pause pop-ups for 1 hour", checked: self.quiet(), enabled: true },
@@ -1928,6 +1946,7 @@ impl App {
             Some(ID_SNIP) => self.start_snip(),
             Some(ID_AWAKE) => self.toggle_awake(),
             Some(ID_COLOUR) => self.start_colour_pick(),
+            Some(ID_TEXT) => self.start_text_pick(),
             Some(ID_PANEL) => {
                 self.prev_tab = if self.tab == Tab::Settings { Tab::Home } else { self.tab };
                 self.autostart_cached = autostart::is_enabled();

@@ -35,6 +35,7 @@ pub(super) enum Opt {
     AwakeShortcut,
     AwakeScreen,
     ColourShortcut,
+    TextShortcut,
 }
 
 const ROW: f32 = 30.0;
@@ -102,15 +103,17 @@ const LINES: &[Line] = &[
     Line::Header("Claude Code"),
     Line::Toggle(Opt::ClaudeAlerts, "Alerts when Claude needs you"),
     Line::Toggle(Opt::ClaudeFinish, "Also when Claude finishes a turn"),
-    Line::Header("Tools"),
+    Line::Header("Screen tools"),
     Line::Toggle(Opt::Snip, "Quick Snip button (Alt+Shift+S)"),
     Line::Toggle(Opt::SnipAutoSave, "Save every snip to Pictures"),
+    Line::Toggle(Opt::ColourShortcut, "Pick a colour with Alt+Shift+C"),
+    Line::Pick(Choice::ColourFormat, "Copy colours as"),
+    Line::Toggle(Opt::TextShortcut, "Copy text from screen with Alt+Shift+T"),
+    Line::Header("Tools"),
     Line::Toggle(Opt::MicShortcut, "Mute the microphone with Alt+Shift+M"),
     Line::Toggle(Opt::AwakeShortcut, "Keep awake with Alt+Shift+K"),
     Line::Pick(Choice::AwakeFor, "Keep awake for"),
     Line::Toggle(Opt::AwakeScreen, "Keep the screen on too"),
-    Line::Toggle(Opt::ColourShortcut, "Pick a colour with Alt+Shift+C"),
-    Line::Pick(Choice::ColourFormat, "Copy colours as"),
     Line::Toggle(Opt::QuickLaunch, "App shortcuts on Home"),
 ];
 
@@ -145,6 +148,7 @@ impl App {
             Opt::AwakeShortcut => !s.keep_awake_hotkey.trim().is_empty(),
             Opt::AwakeScreen => s.keep_awake_screen,
             Opt::ColourShortcut => !s.colour_hotkey.trim().is_empty(),
+            Opt::TextShortcut => !s.text_hotkey.trim().is_empty(),
         }
     }
 
@@ -190,6 +194,7 @@ impl App {
             Opt::MicShortcut => s.mic_hotkey = if on { "Alt+Shift+M".into() } else { String::new() },
             Opt::AwakeShortcut => s.keep_awake_hotkey = if on { "Alt+Shift+K".into() } else { String::new() },
             Opt::ColourShortcut => s.colour_hotkey = if on { "Alt+Shift+C".into() } else { String::new() },
+            Opt::TextShortcut => s.text_hotkey = if on { "Alt+Shift+T".into() } else { String::new() },
             Opt::AwakeScreen => {
                 s.keep_awake_screen = on;
                 if self.awake.is_some() {

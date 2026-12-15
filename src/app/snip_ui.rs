@@ -2,8 +2,9 @@
 //! The result is copied to the clipboard right away and previewed in the
 //! notch, with Save / Copy / Show in folder buttons.
 //!
-//! The same frozen screen is the colour picker: a magnifier follows the
-//! cursor and a click copies the pixel under it.
+//! The same frozen screen is the colour picker (a magnifier follows the
+//! cursor and a click copies the pixel under it) and text from screen (drag
+//! over text and it's read with OCR and copied).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,6 +20,7 @@ use crate::snip;
 pub(super) enum PickMode {
     Snip,
     Colour,
+    Text,
 }
 
 pub(super) struct SnipSession {
@@ -88,6 +90,10 @@ impl App {
 
     pub(super) fn start_colour_pick(&mut self) {
         self.start_pick(PickMode::Colour);
+    }
+
+    pub(super) fn start_text_pick(&mut self) {
+        self.start_pick(PickMode::Text);
     }
 
     fn start_pick(&mut self, mode: PickMode) {
@@ -167,6 +173,8 @@ impl App {
         let drag = s.drag;
         let mouse = s.mouse;
         let shot = &s.shot;
+        let hint =
+            if s.mode == PickMode::Text { "Drag over text to copy it  ·  Esc to cancel" } else { "Drag to snip  ·  Esc to cancel" };
         if s.mode == PickMode::Colour {
             let format = Format::from_id(&self.s.colour_format);
             s.gfx.frame(|f| {
@@ -206,7 +214,7 @@ impl App {
                     }
                 }
             }
-            hint_pill(f, w, "Drag to snip  ·  Esc to cancel");
+            hint_pill(f, w, hint);
         });
     }
 
@@ -258,7 +266,7 @@ impl App {
             Ev::SnipUp(x, y) => {
                 if let Some((a, _)) = s.drag {
                     let (rx, ry, rw, rh) = norm(a, (x, y));
-                    return self.finish_snip(rx, ry, rw, rh);
+                    return self.finish_drag(rx, ry, rw, rh);
                 }
             }
             Ev::SnipCancel => return self.close_snip(),
@@ -277,8 +285,10 @@ impl App {
         self.update_targets();
     }
 
-    fn finish_snip(&mut self, x: i32, y: i32, w: i32, h: i32) {
+    /// The drag ended: snip the box, or read the text in it.
+    fn finish_drag(&mut self, x: i32, y: i32, w: i32, h: i32) {
         let Some(s) = self.snip.as_ref() else { return };
+        let mode = s.mode;
         let (iw, ih) = (s.shot.width as i32, s.shot.height as i32);
         let x = x.clamp(0, iw - 1);
         let y = y.clamp(0, ih - 1);
@@ -298,6 +308,10 @@ impl App {
             px.extend_from_slice(&s.shot.pixels[start..start + (w * 4) as usize]);
         }
         self.close_snip();
+        if mode == PickMode::Text {
+            crate::ocr::read(w, h, px, self.hwnd, WM_APP_OCR);
+            return;
+        }
         let copied = crate::clipboard::set_image(self.owner, w, h, &px);
         let thumb = Arc::new(crate::clipboard::thumbnail_fit(w, h, &px, 300, 168));
         let id = usage::now_ms() as u64;
@@ -379,6 +393,50 @@ impl App {
             self.buttons.push((b, btn));
             x += bw + 6.0;
         }
+    }
+
+    /// OCR finished: copy what it read and say so.
+    pub(super) fn on_ocr(&mut self) {
+        let Some(outcome) = crate::ocr::take() else { return };
+        let t = match outcome {
+            Ok(text) if text.is_empty() => TextRead::Empty,
+            Ok(text) => {
+                if crate::clipboard::set_text(self.owner, &text) {
+                    let lines = text.lines().count();
+                    let first = text.lines().next().unwrap_or_default();
+                    TextRead::Copied { lines, first: ellipsize(first, 60) }
+                } else {
+                    TextRead::Failed("Couldn't copy the text".into())
+                }
+            }
+            Err(e) => TextRead::Failed(e),
+        };
+        self.show_transient(Transient::Text(t));
+    }
+
+    pub(super) fn draw_text_popup(&mut self, f: &mut Frame, r: Rect, t: &TextRead, a: f32) {
+        let pad = 16.0;
+        let icon = Rect::new(r.x + pad - 2.0, r.y, 24.0, r.h);
+        let text_x = icon.right() + 8.0;
+        f.icon('\u{E8C8}', icon, 14.0, Color::white(0.95 * a));
+        let (title, detail) = match t {
+            TextRead::Copied { lines, first } => {
+                let title = if *lines == 1 { "Copied 1 line".to_string() } else { format!("Copied {lines} lines") };
+                (title, first.clone())
+            }
+            TextRead::Empty => ("No text found".to_string(), "Try a bigger box around the text".to_string()),
+            TextRead::Failed(e) => ("Couldn't read the text".to_string(), e.clone()),
+        };
+        let tw = f.measure(&title, 13.0, Weight::Semibold) + 12.0;
+        f.text(&title, Rect::new(text_x, r.y, tw, r.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+        f.text(
+            &detail,
+            Rect::new(text_x + tw, r.y, r.right() - pad - text_x - tw, r.h),
+            12.0,
+            Weight::Regular,
+            Align::Left,
+            Color::white(0.55 * a),
+        );
     }
 
     pub(super) fn save_shot(&mut self) {
@@ -498,4 +556,21 @@ fn draw_loupe(f: &mut Frame, shot: &Image, (mx, my): (i32, i32), format: Format)
         let text = colour::format(rgb, format);
         f.text(&text, Rect::new(row.x + 24.0, row.y, row.w - 26.0, row.h), 12.0, Weight::Semibold, Align::Left, Color::white(0.95));
     }
+}
+
+/// What text from screen found.
+#[derive(Clone, Debug)]
+pub(super) enum TextRead {
+    Copied { lines: usize, first: String },
+    Empty,
+    Failed(String),
+}
+
+/// At most `max` characters, with "…" when cut.
+fn ellipsize(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(max - 1).collect();
+    format!("{}…", cut.trim_end())
 }

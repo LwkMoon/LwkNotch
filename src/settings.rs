@@ -156,6 +156,8 @@ pub struct Settings {
     pub colour_hotkey: String,
     /// How a picked colour is copied: "hex", "rgb" or "hsl".
     pub colour_format: String,
+    /// Global shortcut for text from screen ("" = none).
+    pub text_hotkey: String,
 }
 
 impl Default for Settings {
@@ -221,6 +223,7 @@ impl Default for Settings {
             keep_awake_screen: true,
             colour_hotkey: "Alt+Shift+C".into(),
             colour_format: "hex".into(),
+            text_hotkey: "Alt+Shift+T".into(),
         }
     }
 }

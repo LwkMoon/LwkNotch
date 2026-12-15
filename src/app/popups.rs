@@ -21,6 +21,7 @@ impl App {
                 | Transient::Mic(_)
                 | Transient::Awake(_)
                 | Transient::Colour { .. }
+                | Transient::Text(_)
         );
         let focus_assist = self.s.respect_focus_assist && crate::mic::focus_assist_on();
         if (self.quiet() || focus_assist) && !own_action {
@@ -249,6 +250,7 @@ impl App {
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
             Transient::Colour { rgb, format } => self.draw_colour_popup(f, r, *rgb, *format, a),
+            Transient::Text(t) => self.draw_text_popup(f, r, t, a),
             Transient::Mic(state) => {
                 let off = *state != Some(false);
                 f.icon('\u{E720}', icon, 15.0, Color::white(0.95 * a));
