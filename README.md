@@ -69,10 +69,16 @@ And also:
 
 ## Install
 
-1. Download `lwknotch.exe` from the [latest release](../../releases/latest)
-   and put it somewhere permanent (for example `%LOCALAPPDATA%\Programs\LwkNotch\`).
-2. Run it. The notch appears at the top of your screen and a tray icon appears.
-3. Open the notch → ⚙ → turn on **Start with Windows**.
+**Installer (recommended):** download `LwkNotch-Setup-x.y.z.exe` from the
+[latest release](../../releases/latest) and run it. No admin rights needed: it
+installs to `%LOCALAPPDATA%\Programs\LwkNotch`, adds a Start menu entry, can
+start LwkNotch with Windows, and shows up in *Apps & features* for uninstalling
+(which also removes the Claude Code hooks). With the update check on, new
+versions install with one click from the "is out" pop-up.
+
+**Portable:** download `lwknotch.exe`, put it anywhere and run it, then open
+the notch → ⚙ → turn on **Start with Windows**. If you move it later, just run
+it from the new place: Start with Windows and the Claude hooks follow it.
 
 > Windows SmartScreen may warn about an unrecognized app because the exe isn't
 > code-signed. Choose **More info → Run anyway**, or build it yourself.
@@ -114,8 +120,7 @@ lwknotch.exe setup-claude --remove   # remove them
 
 Claude Code then runs `lwknotch.exe hook` when it needs you (`Notification`)
 or finishes (`Stop`). A "finished" alert is skipped if you're already looking at
-that window. If you move the exe, turn the alerts off and on again so the hooks
-point to the new place.
+that window. If you move the exe, the hooks are updated the next time it starts.
 
 ### Calendar
 

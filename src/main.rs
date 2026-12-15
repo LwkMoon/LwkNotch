@@ -62,6 +62,8 @@ fn main() {
             }
             return;
         }
+        // `lwknotch --quit`: close a running notch cleanly (used by the installer).
+        Some("--quit") => return quit_running(),
         Some("--osd-watchdog") => {
             if let Some(pid) = args.get(2).and_then(|p| p.parse().ok()) {
                 osd::run_watchdog(pid);
@@ -85,6 +87,24 @@ fn main() {
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::*;
             MessageBoxW(None, &msg, w!("LwkNotch"), MB_ICONERROR);
+        }
+    }
+}
+
+/// Ask a running notch to quit and wait (up to 5 s) until it has.
+fn quit_running() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, PostMessageW};
+    unsafe {
+        let Ok(hwnd) = FindWindowW(app::WINDOW_CLASS, None) else { return };
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok();
+        let _ = PostMessageW(Some(hwnd), app::WM_APP_QUIT, WPARAM(0), LPARAM(0));
+        if let Some(p) = process {
+            WaitForSingleObject(p, 5000);
+            let _ = windows::Win32::Foundation::CloseHandle(p);
         }
     }
 }

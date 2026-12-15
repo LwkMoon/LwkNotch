@@ -201,6 +201,27 @@ fn is_ours(entry: &Value) -> bool {
     entry["hooks"].as_array().is_some_and(|hs| hs.iter().any(|h| h["command"].as_str().is_some_and(|c| c.contains("lwknotch"))))
 }
 
+/// The command our hook runs now, if the hooks are installed.
+fn installed_command() -> Option<String> {
+    let text = std::fs::read_to_string(claude_settings()?).ok()?;
+    let v = serde_json::from_str::<Value>(&text).ok()?;
+    let entry = v["hooks"]["Notification"].as_array()?.iter().find(|e| is_ours(e))?.clone();
+    entry["hooks"].as_array()?.iter().filter_map(|h| h["command"].as_str()).find(|c| c.contains("lwknotch")).map(str::to_string)
+}
+
+/// The exe moved: point the Claude Code hooks at this copy. Does nothing
+/// when the hooks aren't installed.
+pub fn repair_hooks() {
+    if let (Some(now), Some(want)) = (installed_command(), hook_command())
+        && now != want
+    {
+        log!("claude hooks: {now} -> {want}");
+        if let Err(e) = set_hooks(true) {
+            log!("claude hooks: {e}");
+        }
+    }
+}
+
 pub fn hooks_installed() -> bool {
     let Some(path) = claude_settings() else { return false };
     let Ok(text) = std::fs::read_to_string(path) else { return false };
@@ -210,6 +231,10 @@ pub fn hooks_installed() -> bool {
 
 /// Add (or remove) our Notification + Stop hooks, keeping everything else.
 pub fn set_hooks(enabled: bool) -> std::result::Result<(), String> {
+    // Nothing to remove: don't create or touch the file.
+    if !enabled && !hooks_installed() {
+        return Ok(());
+    }
     let path = claude_settings().ok_or("no user profile")?;
     let cmd = hook_command().ok_or("can't locate lwknotch.exe")?;
     let text = std::fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());

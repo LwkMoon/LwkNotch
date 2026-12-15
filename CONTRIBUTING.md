@@ -62,6 +62,9 @@ Use the `log!` macro to add your own lines; it costs nothing when logging is off
 2. Write the notes in `docs/release-notes-vX.Y.Z.md`.
 3. Push a tag like `v0.2.0`.
 
-The release workflow builds `lwknotch.exe`, a zip and a SHA-256 checksum, and
-creates a **draft** GitHub release with those notes. Check it, then publish it.
+The release workflow builds `lwknotch.exe`, a zip, the installer
+(`LwkNotch-Setup-x.y.z.exe`, from `packaging/installer/lwknotch.iss` with Inno
+Setup) and SHA-256 checksums, and creates a **draft** GitHub release with
+those notes. The installer's checksum file is what one-click updates verify
+against, so keep both assets in every release. Check it, then publish it.
 Finally, update the version and hash in `packaging/scoop/lwknotch.json`.

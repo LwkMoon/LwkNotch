@@ -6,6 +6,23 @@ use windows::core::*;
 /// GET `url` (https://, http:// or webcal://) and return the body as text.
 /// Errors are short, user-facing messages; a 404 is reported as "404".
 pub fn get(url: &str) -> std::result::Result<String, String> {
+    fetch(url, 16 << 20).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// GET `url` as bytes (up to 64 MB). Redirects (GitHub release assets) are followed.
+pub fn get_bytes(url: &str) -> std::result::Result<Vec<u8>, String> {
+    fetch(url, 64 << 20)
+}
+
+/// SHA-256 of `data` as lowercase hex.
+pub fn sha256_hex(data: &[u8]) -> Option<String> {
+    use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+    let mut out = [0u8; 32];
+    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out).ok().ok()? };
+    Some(out.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn fetch(url: &str, max: usize) -> std::result::Result<Vec<u8>, String> {
     let (secure, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("webcal://") {
@@ -71,11 +88,11 @@ pub fn get(url: &str) -> std::result::Result<String, String> {
                 break;
             }
             body.extend_from_slice(&chunk[..read as usize]);
-            if body.len() > 16 << 20 {
-                break;
+            if body.len() > max {
+                return Err("Download too large".into());
             }
         }
-        Ok(String::from_utf8_lossy(&body).into_owned())
+        Ok(body)
     }
 }
 
@@ -86,5 +103,13 @@ impl Drop for Closer {
         unsafe {
             let _ = WinHttpCloseHandle(self.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sha256_known_value() {
+        assert_eq!(super::sha256_hex(b"abc").as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     }
 }

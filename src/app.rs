@@ -74,6 +74,9 @@ const WM_APP_DRAG: u32 = WM_APP + 15;
 const WM_APP_WEATHER: u32 = WM_APP + 16;
 const WM_APP_UPDATE: u32 = WM_APP + 17;
 const WM_APP_MIC: u32 = WM_APP + 18;
+/// Sent by `lwknotch --quit` (the installer) to close the app cleanly.
+pub const WM_APP_QUIT: u32 = WM_APP + 19;
+pub const WINDOW_CLASS: PCWSTR = w!("LwkNotchWindow");
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
@@ -127,7 +130,7 @@ enum Ev {
     Drag(usize),
     MouseDown(i32, i32),
     Weather,
-    Update,
+    Update(usize),
     AudioDevice,
     SnipDown(i32, i32),
     SnipMove(i32, i32),
@@ -135,6 +138,7 @@ enum Ev {
     SnipCancel,
     WindowsAccent,
     Mic,
+    Quit,
 }
 
 thread_local! {
@@ -188,8 +192,9 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_APP_CALENDAR => push(Ev::Calendar),
             WM_APP_DRAG => push(Ev::Drag(wp.0)),
             WM_APP_WEATHER => push(Ev::Weather),
-            WM_APP_UPDATE => push(Ev::Update),
+            WM_APP_UPDATE => push(Ev::Update(wp.0)),
             WM_APP_MIC => push(Ev::Mic),
+            WM_APP_QUIT => push(Ev::Quit),
             WM_LBUTTONDOWN => push(Ev::MouseDown(lo(lp), hi(lp))),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
@@ -309,9 +314,10 @@ enum Transient {
     AudioDevice(String),
     /// Microphone muted (Some(true)), unmuted, or no microphone (None).
     Mic(Option<bool>),
+    /// `busy`: downloading / installing after a click.
     Update {
-        version: String,
-        url: String,
+        release: crate::updates::Release,
+        busy: bool,
     },
     Agent(Alert),
 }
@@ -586,7 +592,7 @@ impl App {
     fn new() -> Result<Self> {
         unsafe {
             let inst = GetModuleHandleW(None)?;
-            let class = w!("LwkNotchWindow");
+            let class = WINDOW_CLASS;
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(wndproc),
                 hInstance: inst.into(),
@@ -1216,9 +1222,17 @@ impl App {
                     self.show_transient(Transient::AudioDevice(name));
                 }
             }
-            Ev::Update => {
-                if let Some((version, url)) = crate::updates::take_found() {
-                    self.show_transient(Transient::Update { version, url });
+            Ev::Update(crate::updates::FAILED_MSG) => {
+                // Couldn't install it here: open the release page instead.
+                if let Some(Transient::Update { release, .. }) = self.transient.take() {
+                    crate::shell::open(&release.page);
+                }
+                self.kill_timer(T_TRANSIENT);
+                self.update_targets();
+            }
+            Ev::Update(_) => {
+                if let Some(release) = crate::updates::take_found() {
+                    self.show_transient(Transient::Update { release, busy: false });
                 }
             }
             Ev::MouseDown(x, y) => {
@@ -1428,6 +1442,7 @@ impl App {
                 }
             }
             Ev::Settings => self.reload_settings(),
+            Ev::Quit => self.quit(),
             Ev::Mic => {
                 let (present, muted) = crate::mic::state();
                 let (was_present, was_muted) = self.mic;
@@ -1588,8 +1603,20 @@ impl App {
             self.update_targets();
             return;
         }
-        if let (false, Some(Transient::Update { url, .. })) = (self.expanded, &self.transient) {
-            crate::shell::open(url);
+        if let (false, Some(Transient::Update { release, busy })) = (self.expanded, self.transient.as_mut()) {
+            if *busy {
+                return;
+            }
+            if release.installer.is_some() {
+                // One click: download, verify and install; the installer
+                // closes this app and starts the new version.
+                *busy = true;
+                crate::updates::install(release.clone(), self.hwnd, WM_APP_UPDATE);
+                self.set_timer(T_TRANSIENT, 120_000);
+                self.dirty = true;
+                return;
+            }
+            crate::shell::open(&release.page);
             self.kill_timer(T_TRANSIENT);
             self.transient = None;
             self.update_targets();
@@ -1861,12 +1888,17 @@ impl App {
                 self.apply_osd();
             }
             Some(ID_SETTINGS) => open_settings_file(),
-            Some(ID_QUIT) => unsafe {
-                osd::restore();
-                self.tray.remove();
-                let _ = DestroyWindow(self.hwnd);
-            },
+            Some(ID_QUIT) => self.quit(),
             _ => {}
+        }
+    }
+
+    /// Close for good: give Windows its volume pop-up back, remove the tray icon.
+    fn quit(&mut self) {
+        osd::restore();
+        self.tray.remove();
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
         }
     }
 
@@ -1988,6 +2020,10 @@ impl App {
 // ---------------------------------------------------------------------------
 
 pub fn run() -> Result<()> {
+    // Moved or freshly installed: keep "Start with Windows" and the Claude
+    // hooks pointing at this exe.
+    autostart::repair();
+    agent::repair_hooks();
     let mut app = App::new()?;
     let mut msg = MSG::default();
     loop {

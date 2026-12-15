@@ -21,6 +21,26 @@ pub fn is_enabled() -> bool {
     }
 }
 
+/// The exe moved (or was installed elsewhere): point "Start with Windows"
+/// at this copy. Does nothing when it's off.
+pub fn repair() {
+    let Some(key) = open() else { return };
+    let current = unsafe {
+        let mut size = 0u32;
+        let ok = RegQueryValueExW(key, VALUE, None, None, None, Some(&mut size)) == ERROR_SUCCESS;
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+        let value = (ok && RegQueryValueExW(key, VALUE, None, None, Some(buf.as_mut_ptr() as *mut u8), Some(&mut size)) == ERROR_SUCCESS)
+            .then(|| String::from_utf16_lossy(&buf).trim_end_matches('\0').to_string());
+        let _ = RegCloseKey(key);
+        value
+    };
+    let (Some(current), Ok(exe)) = (current, std::env::current_exe()) else { return };
+    if current.trim_matches('"') != exe.display().to_string() {
+        log!("autostart: {current} -> {}", exe.display());
+        set_enabled(true);
+    }
+}
+
 pub fn set_enabled(enabled: bool) {
     let Some(key) = open() else { return };
     unsafe {

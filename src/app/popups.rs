@@ -314,9 +314,10 @@ impl App {
                     Color::white(0.62 * a),
                 );
             }
-            Transient::Update { version, .. } => {
+            Transient::Update { release, busy } => {
                 f.icon('\u{E896}', icon, 15.0, self.accent().with_alpha(a));
-                let label = format!("LwkNotch {version} is out");
+                let label =
+                    if *busy { format!("Updating to {}...", release.version) } else { format!("LwkNotch {} is out", release.version) };
                 f.text(
                     &label,
                     Rect::new(text_x, r.y, r.right() - 70.0 - text_x, r.h),
@@ -325,9 +326,12 @@ impl App {
                     Align::Left,
                     Color::white(0.95 * a),
                 );
-                let b = Rect::new(r.right() - 64.0, r.cy() - 12.0, 50.0, 24.0);
-                f.fill_round(b, 12.0, self.accent().with_alpha(0.9 * a));
-                f.text("Get", b, 11.5, Weight::Semibold, Align::Center, Color::white(a));
+                if !*busy {
+                    let b = Rect::new(r.right() - 72.0, r.cy() - 12.0, 58.0, 24.0);
+                    f.fill_round(b, 12.0, self.accent().with_alpha(0.9 * a));
+                    let action = if release.installer.is_some() { "Update" } else { "Get" };
+                    f.text(action, b, 11.5, Weight::Semibold, Align::Center, Color::white(a));
+                }
             }
             Transient::TimerDone(mode) => {
                 let (c, label, action) = match mode {
