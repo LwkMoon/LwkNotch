@@ -17,6 +17,7 @@ pub(super) enum Field {
     CalendarUrl,
     Note,
     WeatherCity,
+    ClipSearch,
 }
 
 #[derive(Clone, Debug)]
@@ -32,6 +33,7 @@ impl Field {
             Field::CalendarUrl => 2000,
             Field::Note => 3000,
             Field::WeatherCity => 60,
+            Field::ClipSearch => 100,
         }
     }
     fn multiline(self) -> bool {
@@ -55,6 +57,7 @@ impl App {
             Field::CalendarUrl => String::new(),
             Field::Note => self.note.clone(),
             Field::WeatherCity => self.s.weather_city.clone(),
+            Field::ClipSearch => self.clip_query.clone(),
         };
         self.editing = Some(Edit { field, text });
         EDITING.with(|e| e.set(true));
@@ -98,12 +101,18 @@ impl App {
                     self.weather_error = None;
                     self.refresh_weather(true);
                 }
+                Field::ClipSearch => self.clip_query = edit.text,
             }
+        } else if edit.field == Field::ClipSearch {
+            self.clip_query.clear();
         }
         self.dirty = true;
     }
 
     pub(super) fn on_char(&mut self, c: u16) {
+        if c == 13 && self.editing.as_ref().is_some_and(|e| e.field == Field::ClipSearch) {
+            return self.clip_search_enter();
+        }
         let Some(edit) = self.editing.as_mut() else { return };
         let field = edit.field;
         match c {
@@ -122,6 +131,7 @@ impl App {
                         Field::CalendarUrl => t.trim().to_string(),
                         Field::Note => t.replace("\r\n", "\n"),
                         Field::WeatherCity => t.trim().to_string(),
+                        Field::ClipSearch => t.lines().next().unwrap_or("").trim().to_string(),
                     };
                     edit.text.push_str(&t);
                 }
@@ -133,6 +143,7 @@ impl App {
                         Field::CalendarUrl => !ch.is_whitespace(),
                         Field::Note => true,
                         Field::WeatherCity => ch.is_alphanumeric() || " ,.-'".contains(ch),
+                        Field::ClipSearch => true,
                     };
                     if ok {
                         edit.text.push(ch);

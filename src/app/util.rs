@@ -156,3 +156,37 @@ pub(super) fn open_settings_file() {
         }
     }
 }
+
+/// Clipboard search: case-insensitive match on the whole text; images only
+/// show while the search is empty. `query` must already be lowercase.
+pub(super) fn clip_matches_query(data: &crate::clipboard::ClipData, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    match data {
+        crate::clipboard::ClipData::Text(t) => t.to_lowercase().contains(query),
+        crate::clipboard::ClipData::Image { .. } => false,
+    }
+}
+
+#[cfg(test)]
+mod clip_search_tests {
+    use super::clip_matches_query;
+    use crate::clipboard::ClipData;
+
+    #[test]
+    fn matches_text_case_insensitively() {
+        let t = ClipData::Text("Meeting at 5PM\nroom 204".into());
+        assert!(clip_matches_query(&t, ""));
+        assert!(clip_matches_query(&t, "5pm"));
+        assert!(clip_matches_query(&t, "room 204"));
+        assert!(!clip_matches_query(&t, "lunch"));
+    }
+
+    #[test]
+    fn images_only_without_a_query() {
+        let img = ClipData::Image { png: Vec::new() };
+        assert!(clip_matches_query(&img, ""));
+        assert!(!clip_matches_query(&img, "a"));
+    }
+}

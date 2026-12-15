@@ -216,13 +216,12 @@ impl App {
 
     pub(super) fn draw_clipboard(&mut self, f: &mut Frame, r: Rect, a: f32) {
         let pad = 14.0;
-        let list = Rect::new(r.x + pad, r.y + 38.0, r.w - pad * 2.0, r.h - 38.0 - 34.0);
         let n = self.clip.items().len();
         let dim = Color::white(0.42 * a);
         if n == 0 {
             f.text(
                 "Copy something and it shows up here",
-                Rect::new(r.x, list.y + 50.0, r.w, 20.0),
+                Rect::new(r.x, r.y + 88.0, r.w, 20.0),
                 12.5,
                 Weight::Regular,
                 Align::Center,
@@ -230,7 +229,7 @@ impl App {
             );
             f.text(
                 "Text and images · pinned items are kept",
-                Rect::new(r.x, list.y + 72.0, r.w, 18.0),
+                Rect::new(r.x, r.y + 110.0, r.w, 18.0),
                 11.0,
                 Weight::Regular,
                 Align::Center,
@@ -238,12 +237,51 @@ impl App {
             );
             return;
         }
-        let max_scroll = (n as f32 * CLIP_ROW - list.h).max(0.0);
+        // Search box.
+        let search = Rect::new(r.x + pad, r.y + 38.0, r.w - pad * 2.0, 26.0);
+        let editing = self.edit_text(Field::ClipSearch).map(str::to_string);
+        let query = editing.clone().unwrap_or_else(|| self.clip_query.clone());
+        let btn = Btn::Field(Field::ClipSearch);
+        let fill = if editing.is_some() {
+            0.12
+        } else if self.hovered_btn == Some(btn) {
+            0.09
+        } else {
+            0.06
+        };
+        f.fill_round(search, 8.0, Color::white(fill * a));
+        if editing.is_some() {
+            f.stroke_round(search, 8.0, self.accent().with_alpha(0.7 * a), 1.0);
+        }
+        f.icon('\u{E721}', Rect::new(search.x + 6.0, search.y, 18.0, search.h), 10.5, Color::white(0.5 * a));
+        let tr = Rect::new(search.x + 28.0, search.y, search.w - 110.0, search.h);
+        if query.is_empty() {
+            let hint = if editing.is_some() { "Type to search, Enter copies the top match" } else { "Search clipboard" };
+            f.text(hint, tr, 11.5, Weight::Regular, Align::Left, Color::white(0.38 * a));
+        } else {
+            f.text(&query, tr, 11.5, Weight::Regular, Align::Left, Color::white(0.92 * a));
+        }
+        if editing.is_some() {
+            let w = f.measure(&query, 11.5, Weight::Regular).min(tr.w);
+            f.line(tr.x + w + 1.0, search.y + 6.0, tr.x + w + 1.0, search.bottom() - 6.0, Color::white(0.9 * a), 1.2);
+        }
+        let matches = self.clip_matches();
+        if !query.trim().is_empty() {
+            let count = format!("{} of {n}", matches.len());
+            f.text(&count, Rect::new(search.right() - 80.0, search.y, 72.0, search.h), 10.5, Weight::Regular, Align::Right, dim);
+        }
+        self.buttons.push((search, btn));
+
+        let list = Rect::new(r.x + pad, search.bottom() + 6.0, r.w - pad * 2.0, r.bottom() - 34.0 - search.bottom() - 6.0);
+        if matches.is_empty() {
+            f.text("No matches", Rect::new(r.x, list.y + 40.0, r.w, 20.0), 12.5, Weight::Regular, Align::Center, dim);
+        }
+        let max_scroll = (matches.len() as f32 * CLIP_ROW - list.h).max(0.0);
         self.clip_scroll = self.clip_scroll.clamp(0.0, max_scroll);
         f.push_clip(list);
         let now = usage::now_ms();
-        for i in 0..n {
-            let y = list.y + i as f32 * CLIP_ROW - self.clip_scroll;
+        for (row_i, &i) in matches.iter().enumerate() {
+            let y = list.y + row_i as f32 * CLIP_ROW - self.clip_scroll;
             if y + CLIP_ROW < list.y || y > list.bottom() {
                 continue;
             }

@@ -489,6 +489,8 @@ pub struct App {
     clip: Clipboard,
     clip_scroll: f32,
     clip_flash: Option<u64>,
+    /// Clipboard search text (kept while the tab is open).
+    clip_query: String,
     gh: Option<Contributions>,
     gh_error: Option<String>,
     gh_loading: bool,
@@ -628,6 +630,7 @@ impl App {
                 clip: Clipboard::new(hwnd),
                 clip_scroll: 0.0,
                 clip_flash: None,
+                clip_query: String::new(),
                 gh: github::load_cache(),
                 gh_error: None,
                 gh_loading: false,
@@ -789,7 +792,9 @@ impl App {
         let th = match self.tab {
             Tab::Home => h + if self.s.quick_launch { LAUNCH_ROW } else { 0.0 },
             Tab::Ai => h.max(206.0),
-            Tab::Clipboard | Tab::Shelf | Tab::Settings | Tab::Sound => CLIP_TAB_HEIGHT,
+            // The clipboard's search box gets its own row.
+            Tab::Clipboard => CLIP_TAB_HEIGHT + 32.0,
+            Tab::Shelf | Tab::Settings | Tab::Sound => CLIP_TAB_HEIGHT,
             Tab::Github => h.max(190.0),
             Tab::Calendar => h.max(236.0),
             Tab::Focus => h.max(214.0),
@@ -797,9 +802,35 @@ impl App {
         (self.s.expanded_width.max(MIN_EXPANDED_W), th)
     }
 
+    fn copy_clip(&mut self, i: usize) {
+        if self.clip.copy(i, self.owner) {
+            self.clip_flash = self.clip.items().get(i).map(|c| c.id);
+            self.set_timer(T_FLASH, 1100);
+        }
+    }
+
+    /// Indices of the clipboard items matching the search (all when it's empty).
+    fn clip_matches(&self) -> Vec<usize> {
+        let q = self.edit_text(Field::ClipSearch).unwrap_or(&self.clip_query).trim().to_lowercase();
+        self.clip.items().iter().enumerate().filter(|(_, c)| clip_matches_query(&c.data, &q)).map(|(i, _)| i).collect()
+    }
+
+    /// Enter in the search box: copy the top match and close the notch.
+    fn clip_search_enter(&mut self) {
+        let first = self.clip_matches().first().copied();
+        self.end_edit(true);
+        if let Some(i) = first {
+            self.copy_clip(i);
+            if self.expanded {
+                push(Ev::Hotkey(HOTKEY_TOGGLE));
+            }
+        }
+    }
+
     fn select_tab(&mut self, tab: Tab) {
         self.tab = tab;
         self.clip_scroll = 0.0;
+        self.clip_query.clear();
         self.on_tab_shown();
         self.update_targets();
     }
@@ -1217,6 +1248,11 @@ impl App {
                 } else {
                     self.tab = Tab::Clipboard;
                     self.clip_scroll = 0.0;
+                    self.clip_query.clear();
+                    // Ready to type: search right away, Enter copies the top match.
+                    if !self.clip.items().is_empty() {
+                        self.start_edit(Field::ClipSearch);
+                    }
                     if self.expanded {
                         self.update_targets();
                     } else {
@@ -1606,12 +1642,7 @@ impl App {
             Btn::ShelfRemove(i) => self.shelf_remove(i),
             Btn::ShelfClear => self.shelf_clear(),
             Btn::SnipSave | Btn::SnipCopy | Btn::SnipShow => {}
-            Btn::ClipItem(i) => {
-                if self.clip.copy(i, self.owner) {
-                    self.clip_flash = self.clip.items().get(i).map(|c| c.id);
-                    self.set_timer(T_FLASH, 1100);
-                }
-            }
+            Btn::ClipItem(i) => self.copy_clip(i),
             Btn::ClipPin(i) => self.clip.toggle_pin(i),
             Btn::ClipDelete(i) => self.clip.remove(i),
             Btn::ClipClear => {
