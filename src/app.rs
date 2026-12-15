@@ -73,6 +73,7 @@ const WM_APP_CALENDAR: u32 = WM_APP + 14;
 const WM_APP_DRAG: u32 = WM_APP + 15;
 const WM_APP_WEATHER: u32 = WM_APP + 16;
 const WM_APP_UPDATE: u32 = WM_APP + 17;
+const WM_APP_MIC: u32 = WM_APP + 18;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
@@ -133,6 +134,7 @@ enum Ev {
     SnipUp(i32, i32),
     SnipCancel,
     WindowsAccent,
+    Mic,
 }
 
 thread_local! {
@@ -187,6 +189,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_APP_DRAG => push(Ev::Drag(wp.0)),
             WM_APP_WEATHER => push(Ev::Weather),
             WM_APP_UPDATE => push(Ev::Update),
+            WM_APP_MIC => push(Ev::Mic),
             WM_LBUTTONDOWN => push(Ev::MouseDown(lo(lp), hi(lp))),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
@@ -304,6 +307,8 @@ enum Transient {
     Welcome,
     Reminder(crate::calendar::Event),
     AudioDevice(String),
+    /// Microphone muted (Some(true)), unmuted, or no microphone (None).
+    Mic(Option<bool>),
     Update {
         version: String,
         url: String,
@@ -553,6 +558,8 @@ pub struct App {
     autostart_cached: bool,
     /// Windows' accent colour, refreshed when Windows says it changed.
     windows_accent: Option<Color>,
+    /// Default microphone: (present, muted).
+    mic: (bool, bool),
     claude_hooks_cached: bool,
     /// The wheel was used over the small notch: don't expand on hover until the cursor leaves.
     wheel_volume: bool,
@@ -610,6 +617,7 @@ impl App {
             let tray = tray::Tray::new(owner, WM_APP_TRAY);
             let media = Media::start(hwnd, WM_APP_MEDIA);
             audio::start(hwnd, WM_APP_VOLUME);
+            crate::mic::start(hwnd, WM_APP_MIC);
             power::register(hwnd);
             privacy::start(hwnd, WM_APP_PRIVACY);
             bluetooth::start(hwnd, WM_APP_BT);
@@ -689,6 +697,7 @@ impl App {
                 prev_tab: Tab::Home,
                 autostart_cached: autostart::is_enabled(),
                 windows_accent: theme::windows_accent(),
+                mic: (false, false),
                 claude_hooks_cached: agent::hooks_installed(),
                 wheel_volume: false,
                 weather: crate::weather::load_cache(),
@@ -900,6 +909,10 @@ impl App {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_SNIP as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_CLIPBOARD as i32);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_MIC as i32);
+            if let Some((mods, vk)) = parse_hotkey(&self.s.mic_hotkey) {
+                let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_MIC as i32, mods | MOD_NOREPEAT, vk);
+            }
             if let Some((mods, vk)) = parse_hotkey(&self.s.clipboard_hotkey) {
                 let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_CLIPBOARD as i32, mods | MOD_NOREPEAT, vk);
             }
@@ -953,6 +966,8 @@ impl App {
             Transient::Privacy { mic: true, .. } => ORANGE,
             Transient::Privacy { mic: false, .. } => GREEN,
             Transient::Agent(_) => CLAUDE,
+            Transient::Mic(Some(true)) | Transient::Mic(None) => RED,
+            Transient::Mic(Some(false)) => GREEN,
             _ => return None,
         })
     }
@@ -1368,6 +1383,11 @@ impl App {
                 }
                 self.dirty = true;
             }
+            Ev::Hotkey(HOTKEY_MIC) => {
+                if !crate::mic::toggle() {
+                    self.show_transient(Transient::Mic(None));
+                }
+            }
             Ev::Hotkey(_) => {}
             ev @ (Ev::SnipDown(..) | Ev::SnipMove(..) | Ev::SnipUp(..) | Ev::SnipCancel) => self.on_snip_event(ev),
             Ev::Wifi(kind) => {
@@ -1408,6 +1428,16 @@ impl App {
                 }
             }
             Ev::Settings => self.reload_settings(),
+            Ev::Mic => {
+                let (present, muted) = crate::mic::state();
+                let (was_present, was_muted) = self.mic;
+                self.mic = (present, muted);
+                // A mute change on the same device (not a new device / startup).
+                if present && was_present && muted != was_muted {
+                    self.show_transient(Transient::Mic(Some(muted)));
+                }
+                self.dirty = true;
+            }
             Ev::WindowsAccent => {
                 self.windows_accent = theme::windows_accent();
                 self.dirty = true;

@@ -39,6 +39,7 @@ pub(super) const CLIP_TAB_HEIGHT: f32 = 262.0;
 pub(super) const HOTKEY_SNIP: usize = 1;
 pub(super) const HOTKEY_TOGGLE: usize = 2;
 pub(super) const HOTKEY_CLIPBOARD: usize = 3;
+pub(super) const HOTKEY_MIC: usize = 4;
 
 /// "Alt+Shift+S" → (modifiers, virtual key).
 pub(super) fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {

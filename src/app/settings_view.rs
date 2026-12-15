@@ -30,6 +30,8 @@ pub(super) enum Opt {
     Fahrenheit,
     CheckUpdates,
     ScrollVolume,
+    FocusAssist,
+    MicShortcut,
 }
 
 const ROW: f32 = 30.0;
@@ -91,12 +93,14 @@ const LINES: &[Line] = &[
     Line::Toggle(Opt::Caps, "Caps Lock (applies after restart)"),
     Line::Toggle(Opt::Privacy, "Microphone and camera in use"),
     Line::Toggle(Opt::Downloads, "Downloads (applies after restart)"),
+    Line::Toggle(Opt::FocusAssist, "Stay quiet while Focus Assist is on"),
     Line::Header("Claude Code"),
     Line::Toggle(Opt::ClaudeAlerts, "Alerts when Claude needs you"),
     Line::Toggle(Opt::ClaudeFinish, "Also when Claude finishes a turn"),
     Line::Header("Tools"),
     Line::Toggle(Opt::Snip, "Quick Snip button (Alt+Shift+S)"),
     Line::Toggle(Opt::SnipAutoSave, "Save every snip to Pictures"),
+    Line::Toggle(Opt::MicShortcut, "Mute the microphone with Alt+Shift+M"),
     Line::Toggle(Opt::QuickLaunch, "App shortcuts on Home"),
 ];
 
@@ -126,6 +130,8 @@ impl App {
             Opt::Fahrenheit => s.weather_fahrenheit,
             Opt::CheckUpdates => s.check_updates,
             Opt::ScrollVolume => s.scroll_volume,
+            Opt::FocusAssist => s.respect_focus_assist,
+            Opt::MicShortcut => !s.mic_hotkey.trim().is_empty(),
         }
     }
 
@@ -167,6 +173,8 @@ impl App {
             Opt::Fahrenheit => s.weather_fahrenheit = on,
             Opt::CheckUpdates => s.check_updates = on,
             Opt::ScrollVolume => s.scroll_volume = on,
+            Opt::FocusAssist => s.respect_focus_assist = on,
+            Opt::MicShortcut => s.mic_hotkey = if on { "Alt+Shift+M".into() } else { String::new() },
         }
         if o == Opt::Fahrenheit {
             self.refresh_weather(true);

@@ -142,6 +142,10 @@ pub struct Settings {
     pub clipboard_hotkey: String,
     /// Overall size of the notch (1.0 = normal).
     pub ui_scale: f32,
+    /// Global shortcut that mutes / unmutes the microphone ("" = none).
+    pub mic_hotkey: String,
+    /// Pop-ups stay quiet while Windows' Focus Assist is on (like Quiet mode).
+    pub respect_focus_assist: bool,
 }
 
 impl Default for Settings {
@@ -200,6 +204,8 @@ impl Default for Settings {
             event_reminder_minutes: 5,
             clipboard_hotkey: "Alt+Shift+V".into(),
             ui_scale: 1.0,
+            mic_hotkey: "Alt+Shift+M".into(),
+            respect_focus_assist: true,
         }
     }
 }

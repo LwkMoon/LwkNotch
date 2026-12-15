@@ -37,7 +37,7 @@ notch covers your tabs. LwkNotch never does that:
 
 | | |
 |---|---|
-| <img src="docs/screenshots/volume.png" width="420"> | **System pop-ups:** volume, brightness, the output device when it switches, charging / low battery, Caps Lock, Wi-Fi and Bluetooth connect/disconnect (with the battery level of earbuds and headsets, plus a low-battery warning), and an orange/green dot while an app uses your microphone/camera. Pause them for an hour from the tray menu. Windows' own volume box is hidden so you never see two (and comes back automatically if LwkNotch closes or crashes). |
+| <img src="docs/screenshots/volume.png" width="420"> | **System pop-ups:** volume, brightness, the output device when it switches, charging / low battery, Caps Lock, Wi-Fi and Bluetooth connect/disconnect (with the battery level of earbuds and headsets, plus a low-battery warning), an orange/green dot while an app uses your microphone/camera, and a red dot while the microphone is muted (`Alt+Shift+M`). Pop-ups stay quiet while Windows Focus Assist is on. Pause them for an hour from the tray menu. Windows' own volume box is hidden so you never see two (and comes back automatically if LwkNotch closes or crashes). |
 | <img src="docs/screenshots/claude-alert.png" width="420"> | **Claude Code alerts:** the notch drops down when Claude needs your input or finishes a turn (with the start of its reply). Click to jump to the terminal, editor or Claude app it's running in. |
 | <img src="docs/screenshots/calendar.png" width="420"> | **Calendar:** month view plus your agenda, from Google or Outlook calendar links (recurring events included), and a reminder pop-up 5 minutes before each event. The next event also shows on Home. |
 | <img src="docs/screenshots/focus.png" width="420"> | **Focus:** a Pomodoro timer (the countdown stays on the small notch) and a quick note. |
@@ -94,6 +94,7 @@ Requires Windows 10 (1809 or newer) or Windows 11.
 | `Alt+Shift+N` | Open / close the notch |
 | `Alt+Shift+S` | Quick Snip |
 | `Alt+Shift+V` | Open the Clipboard tab |
+| `Alt+Shift+M` | Mute / unmute the microphone |
 | Scroll over the small notch | Change the volume |
 | Scroll in the open notch | Scroll lists (clipboard, shelf, settings) |
 | Click the song's progress bar | Seek |
@@ -162,6 +163,8 @@ Highlights:
 | `weather_city` / `weather_fahrenheit` | `""` / `false` | Weather on Home (set the city in ⚙) |
 | `scroll_volume` | `true` | Mouse wheel over the small notch changes the volume |
 | `check_updates` | `false` | Look for a newer release once a day |
+| `mic_hotkey` | `"Alt+Shift+M"` | Mute / unmute the microphone (`""` to disable) |
+| `respect_focus_assist` | `true` | Pop-ups stay quiet while Windows' Focus Assist is on |
 
 Other data stays next to it: pinned clipboard items (`pins.json`), the shelf
 (`shelf.json`), the quick note (`note.txt`) and caches.

@@ -19,7 +19,7 @@ impl App {
         }
     }
 
-    /// Status dots: mic (orange), camera (green), Claude waiting (Claude orange).
+    /// Status dots: mic (orange), camera (green), mic muted (red), Claude waiting (Claude orange).
     pub(super) fn indicator_dots(&self) -> Vec<Color> {
         let mut v = Vec::new();
         if self.s.privacy_indicators && self.privacy.mic.is_some() {
@@ -27,6 +27,9 @@ impl App {
         }
         if self.s.privacy_indicators && self.privacy.cam.is_some() {
             v.push(GREEN);
+        }
+        if self.s.privacy_indicators && self.mic == (true, true) {
+            v.push(RED);
         }
         if self.pending_alert.is_some() {
             v.push(CLAUDE);

@@ -18,8 +18,10 @@ impl App {
                 | Transient::Snip
                 | Transient::TimerDone(_)
                 | Transient::Welcome
+                | Transient::Mic(_)
         );
-        if self.quiet() && !own_action {
+        let focus_assist = self.s.respect_focus_assist && crate::mic::focus_assist_on();
+        if (self.quiet() || focus_assist) && !own_action {
             return;
         }
         if self.fullscreen {
@@ -244,6 +246,26 @@ impl App {
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::Mic(state) => {
+                let off = *state != Some(false);
+                f.icon('\u{E720}', icon, 15.0, Color::white(0.95 * a));
+                if off {
+                    f.line(icon.x + 5.0, icon.cy() + 8.0, icon.right() - 5.0, icon.cy() - 8.0, RED.with_alpha(a), 1.8);
+                }
+                let label = if state.is_none() { "No microphone found" } else { "Microphone" };
+                f.text(label, Rect::new(text_x, r.y, 180.0, r.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+                if let Some(muted) = state {
+                    let (status, c) = if *muted { ("Muted", RED) } else { ("On", GREEN) };
+                    f.text(
+                        status,
+                        Rect::new(r.right() - pad - value_w - 20.0, r.y, value_w + 20.0, r.h),
+                        13.0,
+                        Weight::Semibold,
+                        Align::Right,
+                        c.with_alpha(a),
+                    );
+                }
+            }
             Transient::AudioDevice(name) => {
                 f.icon(output_glyph(name), icon, 15.0, Color::white(0.95 * a));
                 let tw = f.measure("Playing on", 12.5, Weight::Regular) + 8.0;
