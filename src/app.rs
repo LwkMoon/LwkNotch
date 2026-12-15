@@ -605,6 +605,9 @@ pub struct App {
     awake: Option<Option<i64>>,
     /// Colours picked this session, newest first.
     colours: Vec<[u8; 3]>,
+    /// Play / pause clicked in the notch: show this state until the app
+    /// confirms it (or until this time, UTC ms), so the button never flips back.
+    play_expect: Option<(bool, i64)>,
     mixer: Option<crate::mixer::Mixer>,
     mixer_read_ms: i64,
     /// Slider being dragged and its track.
@@ -741,6 +744,7 @@ impl App {
                 quiet_until: None,
                 awake: None,
                 colours: Vec::new(),
+                play_expect: None,
                 mixer: None,
                 mixer_read_ms: 0,
                 slider_drag: None,
@@ -1479,7 +1483,15 @@ impl App {
             }
             Ev::Media => {
                 let had = self.info.has_session;
-                self.info = self.media.snapshot();
+                let mut snap = self.media.snapshot();
+                if let Some((want, until)) = self.play_expect {
+                    if snap.playing == want || !snap.has_session || usage::now_ms() > until {
+                        self.play_expect = None;
+                    } else {
+                        snap.playing = want;
+                    }
+                }
+                self.info = snap;
                 if had != self.info.has_session {
                     self.update_targets();
                 }
@@ -1720,6 +1732,7 @@ impl App {
             Btn::PlayPause => {
                 // Feel instant: flip locally, the real state follows shortly.
                 self.info.playing = !self.info.playing;
+                self.play_expect = Some((self.info.playing, usage::now_ms() + 2000));
                 self.media.send(media::Cmd::Toggle);
             }
             Btn::Next => self.media.send(media::Cmd::Next),

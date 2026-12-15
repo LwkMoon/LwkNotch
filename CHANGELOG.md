@@ -16,6 +16,11 @@
 - Quick Snip, the colour picker and text from screen are grouped under
   Screen tools.
 
+### Fixes
+- Play / pause shows right away. Before, the notch could keep showing
+  "paused" for a few seconds while music was already playing, because it
+  redrew the album art on every play or pause before updating the button.
+
 ## 0.2.2 (2026-12-15)
 
 ### Install

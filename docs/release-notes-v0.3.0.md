@@ -21,6 +21,9 @@ Still one small native app that uses **0% CPU when idle**. None of the new tools
 **Settings**
 - Quick Snip, the colour picker and text from screen now sit together under **Screen tools**. Every shortcut can be turned off.
 
+**Fixes**
+- Play / pause shows right away. Before, the notch could keep showing "paused" for a few seconds while the music was already playing.
+
 ## Install
 
 Download **LwkNotch-Setup.exe** below and run it. It installs for your user only (no admin needed) and adds a Start menu entry.

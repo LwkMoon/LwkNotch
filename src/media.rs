@@ -4,8 +4,9 @@
 //! All WinRT work happens on one background thread. It is woken only by media
 //! events or commands from the UI, and reports back by posting a window message.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::*;
@@ -121,15 +122,34 @@ impl Worker {
         let mut bound: Option<Bound> = None;
         let _ = self.tx.send(Cmd::Session);
         let mut art_counter = 0u64;
+        // When the song last changed: its artwork can arrive a moment later.
+        let mut title_changed = Instant::now();
+        // Extra reads of the play state shortly after our own play / pause /
+        // skip, for apps that report the change late. Nothing runs otherwise.
+        let mut rechecks: Vec<Instant> = Vec::new();
 
-        while let Ok(cmd) = rx.recv() {
+        loop {
+            let first = match rechecks.iter().min() {
+                Some(&at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                    Ok(c) => Some(c),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                },
+                None => match rx.recv() {
+                    Ok(c) => Some(c),
+                    Err(_) => break,
+                },
+            };
+            let now = Instant::now();
+            let recheck_due = rechecks.iter().any(|&t| t <= now);
+            rechecks.retain(|&t| t > now);
             // Collapse bursts of events into one update.
-            let mut cmds = vec![cmd];
+            let mut cmds: Vec<Cmd> = first.into_iter().collect();
             while let Ok(c) = rx.try_recv() {
                 cmds.push(c);
             }
             let mut want_props = false;
-            let mut want_playback = false;
+            let mut want_playback = recheck_due;
             for c in cmds {
                 match c {
                     Cmd::Session => {
@@ -153,6 +173,8 @@ impl Worker {
                                 info.source_path = source_exe(&aumid).and_then(|exe| find_process(&exe));
                                 bound = Some(self.bind(s));
                             }
+                            // Another app: always load its artwork.
+                            title_changed = Instant::now();
                         }
                         want_props = true;
                         want_playback = true;
@@ -178,9 +200,14 @@ impl Worker {
                             if let Ok(op) = op {
                                 let _ = op.join();
                             }
+                            let now = Instant::now();
+                            rechecks.extend([150, 400, 900, 1800].map(|ms| now + Duration::from_millis(ms)));
                         }
                     }
                 }
+            }
+            if !want_props && !want_playback {
+                continue;
             }
 
             let Some(b) = &bound else {
@@ -192,46 +219,57 @@ impl Worker {
             let mut info = self.info.lock().unwrap().clone();
             info.has_session = true;
 
+            // Play state first: it's quick, and it's what you notice.
+            if let Ok(pb) = s.GetPlaybackInfo() {
+                info.playing =
+                    pb.PlaybackStatus().map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing).unwrap_or(false);
+                if let Ok(c) = pb.Controls() {
+                    info.can_next = c.IsNextEnabled().unwrap_or(true);
+                    info.can_prev = c.IsPreviousEnabled().unwrap_or(true);
+                }
+            }
+            if let Ok(tl) = s.GetTimelineProperties() {
+                let start = tl.StartTime().map(|t| t.Duration).unwrap_or(0);
+                let end = tl.EndTime().map(|t| t.Duration).unwrap_or(0);
+                let pos = tl.Position().map(|t| t.Duration).unwrap_or(0);
+                info.duration = (end - start).max(0) as f64 / 1e7;
+                info.position = (pos - start).max(0) as f64 / 1e7;
+                info.updated_ft = tl.LastUpdatedTime().map(|t| t.UniversalTime).unwrap_or_else(|_| now_ft());
+                // Some apps never refresh LastUpdatedTime while paused.
+                if !info.playing || info.updated_ft > now_ft() {
+                    info.updated_ft = now_ft();
+                }
+            }
+            *self.info.lock().unwrap() = info.clone();
+            self.notify();
+
             if want_props && let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
                 let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
                 let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
-                let changed = title != info.title || artist != info.artist || info.art.is_none();
-                info.title = title;
-                info.artist = artist;
-                if changed || want_props {
+                if title != info.title || artist != info.artist {
+                    title_changed = Instant::now();
+                }
+                // Decoding the artwork is the slow part: only when the song
+                // changed (its art can follow a moment later), not on every
+                // play / pause.
+                let new_art = info.art.is_none() || title_changed.elapsed() < Duration::from_secs(5);
+                {
+                    let mut info = self.info.lock().unwrap();
+                    info.title = title;
+                    info.artist = artist;
+                }
+                if new_art {
+                    // Show the new title now, the artwork when it's ready.
+                    self.notify();
                     let art = wic.as_ref().and_then(|w| p.Thumbnail().ok().and_then(|t| decode_art(w, &t).ok()));
                     art_counter += 1;
+                    let mut info = self.info.lock().unwrap();
                     info.art_id = art_counter;
                     info.accent = art.as_ref().map(accent_color);
                     info.art = art.map(Arc::new);
                 }
+                self.notify();
             }
-            if want_playback || want_props {
-                if let Ok(pb) = s.GetPlaybackInfo() {
-                    info.playing = pb
-                        .PlaybackStatus()
-                        .map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
-                        .unwrap_or(false);
-                    if let Ok(c) = pb.Controls() {
-                        info.can_next = c.IsNextEnabled().unwrap_or(true);
-                        info.can_prev = c.IsPreviousEnabled().unwrap_or(true);
-                    }
-                }
-                if let Ok(tl) = s.GetTimelineProperties() {
-                    let start = tl.StartTime().map(|t| t.Duration).unwrap_or(0);
-                    let end = tl.EndTime().map(|t| t.Duration).unwrap_or(0);
-                    let pos = tl.Position().map(|t| t.Duration).unwrap_or(0);
-                    info.duration = (end - start).max(0) as f64 / 1e7;
-                    info.position = (pos - start).max(0) as f64 / 1e7;
-                    info.updated_ft = tl.LastUpdatedTime().map(|t| t.UniversalTime).unwrap_or_else(|_| now_ft());
-                    // Some apps never refresh LastUpdatedTime while paused.
-                    if !info.playing || info.updated_ft > now_ft() {
-                        info.updated_ft = now_ft();
-                    }
-                }
-            }
-            *self.info.lock().unwrap() = info;
-            self.notify();
         }
     }
 
