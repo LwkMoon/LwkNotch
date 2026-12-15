@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-15)
 
 ### Features
 - Keep awake (`Alt+Shift+K`, the cup in the Focus tab, or the tray menu):
