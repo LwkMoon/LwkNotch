@@ -54,8 +54,10 @@ Name: "{autoprograms}\LwkNotch"; Filename: "{app}\lwknotch.exe"; Comment: "A not
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "LwkNotch"; ValueData: """{app}\lwknotch.exe"""; Tasks: autostart
 
 [Run]
-; Also runs after a silent update, so the new version starts by itself.
-Filename: "{app}\lwknotch.exe"; Description: "Start LwkNotch now"; Flags: nowait postinstall
+; The "Start LwkNotch now" box at the end of a normal install.
+Filename: "{app}\lwknotch.exe"; Description: "Start LwkNotch now"; Flags: nowait postinstall skipifsilent
+; A silent install (one-click update, winget upgrade) only starts it again if it was running.
+Filename: "{app}\lwknotch.exe"; Flags: nowait; Check: ShouldRelaunch
 
 [UninstallRun]
 Filename: "{app}\lwknotch.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated; RunOnceId: "QuitApp"
@@ -66,6 +68,10 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM lwknotch.exe /F"; Flags: runhid
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  WindowClass = 'LwkNotchWindow';
+
+var
+  WasRunning: Boolean;
 
 { Close any running copy (installed or portable): first politely, so it can
   give Windows its volume pop-up back, then by force if it's an old version
@@ -74,6 +80,7 @@ procedure StopRunningApp(Exe: String);
 var
   Code: Integer;
 begin
+  WasRunning := FindWindowByClassName(WindowClass) <> 0;
   if FileExists(Exe) then
     Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM lwknotch.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
@@ -85,6 +92,11 @@ begin
   ExtractTemporaryFile('lwknotch.exe');
   StopRunningApp(ExpandConstant('{tmp}\lwknotch.exe'));
   Result := '';
+end;
+
+function ShouldRelaunch: Boolean;
+begin
+  Result := WizardSilent and WasRunning;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 (2026-12-15)
+
+### Install and updates
+- A silent install no longer starts the notch unless it was already
+  running, so `winget install` finishes cleanly. One-click updates and
+  `winget upgrade` still restart it.
+
 ## 0.2.0 (2026-12-15)
 
 ### Appearance
