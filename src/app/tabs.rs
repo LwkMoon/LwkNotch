@@ -219,14 +219,7 @@ impl App {
         let n = self.clip.items().len();
         let dim = Color::white(0.42 * a);
         if n == 0 {
-            f.text(
-                "Copy something and it shows up here",
-                Rect::new(r.x, r.y + 88.0, r.w, 20.0),
-                12.5,
-                Weight::Regular,
-                Align::Center,
-                dim,
-            );
+            f.text("Copy something and it shows up here", Rect::new(r.x, r.y + 88.0, r.w, 20.0), 12.5, Weight::Regular, Align::Center, dim);
             f.text(
                 "Text and images · pinned items are kept",
                 Rect::new(r.x, r.y + 110.0, r.w, 18.0),
