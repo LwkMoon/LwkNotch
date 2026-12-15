@@ -23,7 +23,8 @@ use crate::anim::{Spring, progress};
 use crate::coverage::{self, PxRect};
 use crate::gfx::{Align, Color, Frame, Gfx, Rect, Weight};
 use crate::media::{self, Media, MediaInfo};
-use crate::settings::{self, Settings, Style};
+use crate::settings::{self, AccentSource, Settings, Style};
+use crate::theme;
 mod calendar_view;
 mod collapsed;
 mod edit;
@@ -73,6 +74,7 @@ const WM_APP_DRAG: u32 = WM_APP + 15;
 const WM_APP_WEATHER: u32 = WM_APP + 16;
 const WM_APP_UPDATE: u32 = WM_APP + 17;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
+const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -130,6 +132,7 @@ enum Ev {
     SnipMove(i32, i32),
     SnipUp(i32, i32),
     SnipCancel,
+    WindowsAccent,
 }
 
 thread_local! {
@@ -218,6 +221,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 return LRESULT(0);
             }
             WM_SETTINGCHANGE if wp.0 == SPI_SETWORKAREA.0 as usize => push(Ev::Display),
+            WM_DWMCOLORIZATIONCOLORCHANGED => push(Ev::WindowsAccent),
             WM_PAINT => {
                 let _ = ValidateRect(Some(hwnd), None);
                 return LRESULT(0);
@@ -341,6 +345,8 @@ enum Btn {
     ShelfClear,
     Opt(Opt),
     Choice(settings_view::Choice),
+    Theme(usize),
+    Accent(usize),
     SoundPanel,
     Slider(Slider),
     Mute(Slider),
@@ -515,6 +521,8 @@ pub struct App {
     settings_scroll: f32,
     prev_tab: Tab,
     autostart_cached: bool,
+    /// Windows' accent colour, refreshed when Windows says it changed.
+    windows_accent: Option<Color>,
     claude_hooks_cached: bool,
     /// The wheel was used over the small notch: don't expand on hover until the cursor leaves.
     wheel_volume: bool,
@@ -647,6 +655,7 @@ impl App {
                 settings_scroll: 0.0,
                 prev_tab: Tab::Home,
                 autostart_cached: autostart::is_enabled(),
+                windows_accent: theme::windows_accent(),
                 claude_hooks_cached: agent::hooks_installed(),
                 wheel_volume: false,
                 weather: crate::weather::load_cache(),
@@ -862,9 +871,26 @@ impl App {
         }
     }
 
-    /// The user's accent color (settings: "accent_color": "#RRGGBB").
+    /// The accent colour: the user's pick, or Windows' accent.
     fn accent(&self) -> Color {
-        parse_hex_color(&self.s.accent_color).unwrap_or(CLAUDE)
+        let custom = || theme::parse_hex(&self.s.accent_color).unwrap_or(CLAUDE);
+        match self.s.accent_source {
+            AccentSource::Windows => self.windows_accent.unwrap_or_else(custom),
+            AccentSource::Custom => custom(),
+        }
+    }
+
+    /// The colour a pop-up glows in (None = the accent).
+    fn transient_tint(&self, t: &Transient) -> Option<Color> {
+        Some(match t {
+            Transient::Battery { charging: true, .. } => GREEN,
+            Transient::Battery { low: true, .. } => RED,
+            Transient::Bluetooth { .. } | Transient::Wifi { connected: true, .. } => BLUE,
+            Transient::Privacy { mic: true, .. } => ORANGE,
+            Transient::Privacy { mic: false, .. } => GREEN,
+            Transient::Agent(_) => CLAUDE,
+            _ => return None,
+        })
     }
 
     fn peek_allowed(&self) -> bool {
@@ -1310,6 +1336,10 @@ impl App {
                 }
             }
             Ev::Settings => self.reload_settings(),
+            Ev::WindowsAccent => {
+                self.windows_accent = theme::windows_accent();
+                self.dirty = true;
+            }
             Ev::Display => {
                 self.layout_window();
                 self.check_cover();
@@ -1534,6 +1564,8 @@ impl App {
             Btn::Mute(s) => self.toggle_mute(s),
             Btn::Slider(_) => {}
             Btn::Choice(c) => self.cycle_choice(c),
+            Btn::Theme(i) => self.pick_theme(i),
+            Btn::Accent(i) => self.pick_accent(i),
             Btn::OpenSettingsFile => open_settings_file(),
             Btn::Agent => self.open_alert(),
             Btn::Tab(t) => self.select_tab(t),
@@ -1757,10 +1789,15 @@ impl App {
                 // Over an app (peek / pop-up) the glass gets darker so the text
                 // behind doesn't compete; over the desktop it stays lighter.
                 let tint = if self.covered { self.s.glass_tint.max(0.94) } else { self.s.glass_tint };
-                f.fill_polygon(outline, Color::black(tint));
+                f.fill_polygon(outline, theme::get(&self.s.theme).bg.with_alpha(tint));
                 f.stroke_polygon(outline, Color::white(0.08), 1.0);
             }
-            Style::Solid => f.fill_polygon(outline, Color::black(1.0)),
+            Style::Solid => f.fill_polygon(outline, theme::get(&self.s.theme).bg),
+        }
+        if self.s.glow {
+            let c = self.transient.as_ref().and_then(|t| self.transient_tint(t)).unwrap_or_else(|| self.accent());
+            f.stroke_polygon(outline, c.with_alpha(0.10), 4.0);
+            f.stroke_polygon(outline, c.with_alpha(0.55), 1.2);
         }
         self.buttons.clear();
         let body = Rect::new(cx - w / 2.0, top, w, h);

@@ -13,6 +13,16 @@ pub enum Style {
     Solid,
 }
 
+/// Where the accent colour comes from.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentSource {
+    /// `accent_color`.
+    Custom,
+    /// The accent picked in Windows' personalization settings.
+    Windows,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -107,6 +117,12 @@ pub struct Settings {
     pub break_minutes: u32,
     /// Highlight color, e.g. "#D97757" (Claude orange) or "#0A84FF".
     pub accent_color: String,
+    /// "custom" (accent_color) or "windows" (the Windows accent colour).
+    pub accent_source: AccentSource,
+    /// Colour theme: midnight, graphite, ocean, forest, rose, sunset, lavender, mono.
+    pub theme: String,
+    /// Thin accent glow around the notch (pop-ups glow in their own colour).
+    pub glow: bool,
     /// Global shortcut to open/close the notch ("" = none).
     pub toggle_hotkey: String,
     /// Mouse wheel over the small notch changes the volume.
@@ -170,6 +186,9 @@ impl Default for Settings {
             focus_minutes: 25,
             break_minutes: 5,
             accent_color: "#D97757".into(),
+            accent_source: AccentSource::Custom,
+            theme: "midnight".into(),
+            glow: false,
             toggle_hotkey: "Alt+Shift+N".into(),
             scroll_volume: true,
             weather_city: String::new(),

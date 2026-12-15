@@ -2,6 +2,8 @@
 //! every feature, grouped, scrollable. Everything else lives in settings.json.
 
 use super::*;
+use crate::settings::AccentSource;
+use crate::theme::{ACCENTS, THEMES};
 use crate::{agent, autostart};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -9,6 +11,7 @@ pub(super) enum Opt {
     StartWithWindows,
     AutoHide,
     Glass,
+    Glow,
     Visualizer,
     VolumeHud,
     HideSystemOsd,
@@ -31,21 +34,33 @@ pub(super) enum Opt {
 
 const ROW: f32 = 30.0;
 const HEADER: f32 = 26.0;
+/// A label line plus a row of colour swatches.
+const SWATCH_ROW: f32 = 60.0;
 
 /// Settings with a few values, cycled by clicking.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Choice {
     Size,
     Monitor,
+    Speed,
+}
+
+/// Rows of colour swatches.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Swatch {
+    Theme,
+    Accent,
 }
 
 const SIZES: [(f32, &str); 4] = [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Larger")];
+const SPEEDS: [(f32, &str); 3] = [(0.7, "Relaxed"), (1.0, "Normal"), (1.4, "Snappy")];
 
 enum Line {
     Header(&'static str),
     Pick(Choice, &'static str),
     Toggle(Opt, &'static str),
     Text(Field, &'static str),
+    Swatches(Swatch, &'static str),
 }
 
 const LINES: &[Line] = &[
@@ -55,10 +70,15 @@ const LINES: &[Line] = &[
     Line::Pick(Choice::Monitor, "Show on monitor"),
     Line::Toggle(Opt::AutoHide, "Hide when a window covers the notch"),
     Line::Toggle(Opt::PeekInGames, "Allow peeking in full-screen games"),
-    Line::Toggle(Opt::Glass, "Glass look (off = solid black)"),
     Line::Toggle(Opt::Visualizer, "Sound-wave while music plays"),
     Line::Toggle(Opt::ScrollVolume, "Scroll over the notch for volume"),
     Line::Toggle(Opt::CheckUpdates, "Check for updates once a day"),
+    Line::Header("Appearance"),
+    Line::Swatches(Swatch::Theme, "Theme"),
+    Line::Swatches(Swatch::Accent, "Accent"),
+    Line::Toggle(Opt::Glass, "Glass look (off = solid)"),
+    Line::Toggle(Opt::Glow, "Glow around the notch"),
+    Line::Pick(Choice::Speed, "Animations"),
     Line::Header("Weather"),
     Line::Text(Field::WeatherCity, "City"),
     Line::Toggle(Opt::Fahrenheit, "Use °F"),
@@ -87,6 +107,7 @@ impl App {
             Opt::StartWithWindows => self.autostart_cached,
             Opt::AutoHide => s.auto_hide,
             Opt::Glass => s.style == Style::Glass,
+            Opt::Glow => s.glow,
             Opt::Visualizer => s.show_visualizer,
             Opt::VolumeHud => s.volume_hud && s.brightness_hud,
             Opt::HideSystemOsd => s.hide_system_osd,
@@ -118,6 +139,7 @@ impl App {
             }
             Opt::AutoHide => s.auto_hide = on,
             Opt::Glass => s.style = if on { Style::Glass } else { Style::Solid },
+            Opt::Glow => s.glow = on,
             Opt::Visualizer => s.show_visualizer = on,
             Opt::VolumeHud => {
                 s.volume_hud = on;
@@ -172,6 +194,7 @@ impl App {
                     format!("{}", self.s.monitor + 1)
                 }
             }
+            Choice::Speed => SPEEDS[speed_index(self.s.animation_speed)].1.to_string(),
         }
     }
 
@@ -182,11 +205,116 @@ impl App {
                 self.s.ui_scale = SIZES[(i + 1) % SIZES.len()].0;
             }
             Choice::Monitor => self.s.monitor = (self.s.monitor + 1) % monitor_count(),
+            Choice::Speed => self.s.animation_speed = SPEEDS[(speed_index(self.s.animation_speed) + 1) % SPEEDS.len()].0,
         }
         settings::save(&self.s);
         self.layout_window();
         self.check_cover();
         self.update_targets();
+    }
+
+    /// A theme swatch was clicked: its background and matching accent.
+    pub(super) fn pick_theme(&mut self, i: usize) {
+        let Some(t) = THEMES.get(i) else { return };
+        self.s.theme = t.id.to_string();
+        self.s.accent_color = t.accent.to_string();
+        self.s.accent_source = AccentSource::Custom;
+        settings::save(&self.s);
+        self.dirty = true;
+    }
+
+    /// An accent swatch was clicked (the last one follows Windows).
+    pub(super) fn pick_accent(&mut self, i: usize) {
+        match ACCENTS.get(i) {
+            Some((hex, _)) => {
+                self.s.accent_color = hex.to_string();
+                self.s.accent_source = AccentSource::Custom;
+            }
+            None => {
+                self.windows_accent = crate::theme::windows_accent();
+                self.s.accent_source = AccentSource::Windows;
+            }
+        }
+        settings::save(&self.s);
+        self.dirty = true;
+    }
+
+    /// Label and colour swatches; the name of the hovered (or current) swatch on the right.
+    fn draw_swatches(&mut self, f: &mut Frame, row: Rect, kind: Swatch, label: &str, a: f32) {
+        f.text(label, Rect::new(row.x + 8.0, row.y, 120.0, 26.0), 12.0, Weight::Regular, Align::Left, Color::white(0.88 * a));
+        let current_theme = crate::theme::index(&self.s.theme);
+        let windows = self.s.accent_source == AccentSource::Windows;
+        let current_accent = if windows {
+            ACCENTS.len()
+        } else {
+            ACCENTS.iter().position(|(h, _)| h.eq_ignore_ascii_case(self.s.accent_color.trim())).unwrap_or(usize::MAX)
+        };
+        let (count, step, size) = match kind {
+            Swatch::Theme => (THEMES.len(), 40.0, 28.0),
+            Swatch::Accent => (ACCENTS.len() + 1, 34.0, 22.0),
+        };
+        let mut name = match kind {
+            Swatch::Theme => THEMES[current_theme].name.to_string(),
+            Swatch::Accent if windows => "Windows".to_string(),
+            Swatch::Accent => ACCENTS.get(current_accent).map_or_else(|| self.s.accent_color.clone(), |(_, n)| n.to_string()),
+        };
+        let cy = row.y + 26.0 + 16.0;
+        for i in 0..count {
+            let cx = row.x + 8.0 + size / 2.0 + i as f32 * step;
+            let hit = Rect::new(cx - step / 2.0, cy - 16.0, step, 32.0);
+            let btn = match kind {
+                Swatch::Theme => Btn::Theme(i),
+                Swatch::Accent => Btn::Accent(i),
+            };
+            let hover = self.hovered_btn == Some(btn);
+            let chip = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
+            match kind {
+                Swatch::Theme => {
+                    let Some(t) = THEMES.get(i) else { continue };
+                    f.fill_round(chip, 8.0, t.bg.with_alpha(a));
+                    f.stroke_round(chip, 8.0, Color::white(if hover { 0.4 } else { 0.18 } * a), 1.0);
+                    if let Some(c) = crate::theme::parse_hex(t.accent) {
+                        f.fill_circle(cx, cy, 5.5, c.with_alpha(a));
+                    }
+                    if i == current_theme {
+                        let ring = Rect::new(chip.x - 3.5, chip.y - 3.5, chip.w + 7.0, chip.h + 7.0);
+                        f.stroke_round(ring, 10.5, self.accent().with_alpha(a), 1.6);
+                    }
+                    if hover {
+                        name = t.name.to_string();
+                    }
+                }
+                Swatch::Accent => {
+                    if let Some((hex, n)) = ACCENTS.get(i) {
+                        let c = crate::theme::parse_hex(hex).unwrap_or(CLAUDE);
+                        f.fill_circle(cx, cy, size / 2.0, c.with_alpha(a));
+                        if hover {
+                            name = n.to_string();
+                        }
+                    } else {
+                        // Windows: four little squares in its accent colour.
+                        let c = self.windows_accent.unwrap_or(Color::white(0.6));
+                        f.fill_circle(cx, cy, size / 2.0, Color::white(0.1 * a));
+                        for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                            f.fill_rect(Rect::new(cx + dx * 3.2 - 2.8, cy + dy * 3.2 - 2.8, 5.6, 5.6), c.with_alpha(a));
+                        }
+                        if hover {
+                            name = "Windows".to_string();
+                        }
+                    }
+                    if i == current_accent {
+                        f.stroke_round(
+                            Rect::new(cx - size / 2.0 - 3.5, cy - size / 2.0 - 3.5, size + 7.0, size + 7.0),
+                            size / 2.0 + 3.5,
+                            Color::white(0.9 * a),
+                            1.6,
+                        );
+                    }
+                }
+            }
+            self.buttons.push((hit, btn));
+        }
+        f.text(&name, Rect::new(row.right() - 170.0, row.y, 160.0, 26.0), 11.5, Weight::Semibold, Align::Right, Color::white(0.6 * a));
     }
 
     pub(super) fn draw_settings(&mut self, f: &mut Frame, r: Rect, a: f32) {
@@ -196,7 +324,11 @@ impl App {
         let total: f32 = LINES
             .iter()
             .filter(|l| !(single && matches!(l, Line::Pick(Choice::Monitor, _))))
-            .map(|l| if matches!(l, Line::Header(_)) { HEADER } else { ROW })
+            .map(|l| match l {
+                Line::Header(_) => HEADER,
+                Line::Swatches(..) => SWATCH_ROW,
+                _ => ROW,
+            })
             .sum();
         self.settings_scroll = self.settings_scroll.clamp(0.0, (total - list.h).max(0.0));
         f.push_clip(list);
@@ -251,6 +383,13 @@ impl App {
                         self.buttons.push((row, btn));
                     }
                     y += ROW;
+                }
+                Line::Swatches(kind, label) => {
+                    let row = Rect::new(list.x, y, list.w, SWATCH_ROW);
+                    if y + SWATCH_ROW > list.y && y < list.bottom() {
+                        self.draw_swatches(f, row, *kind, label, a);
+                    }
+                    y += SWATCH_ROW;
                 }
                 Line::Text(field, label) => {
                     let row = Rect::new(list.x, y, list.w, ROW);
@@ -340,6 +479,10 @@ impl App {
         f.text("More in settings.json", more, 11.0, Weight::Semibold, Align::Center, Color::white(0.6 * a));
         self.buttons.push((more, Btn::OpenSettingsFile));
     }
+}
+
+fn speed_index(speed: f32) -> usize {
+    SPEEDS.iter().position(|s| (s.0 - speed).abs() < 0.01).unwrap_or(1)
 }
 
 /// An iOS-style on/off switch.

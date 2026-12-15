@@ -28,6 +28,7 @@ mod settings;
 mod shape;
 mod shell;
 mod snip;
+mod theme;
 mod tray;
 mod updates;
 mod usage;

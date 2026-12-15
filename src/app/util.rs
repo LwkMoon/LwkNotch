@@ -40,17 +40,6 @@ pub(super) const HOTKEY_SNIP: usize = 1;
 pub(super) const HOTKEY_TOGGLE: usize = 2;
 pub(super) const HOTKEY_CLIPBOARD: usize = 3;
 
-/// "#D97757" → Color.
-pub(super) fn parse_hex_color(s: &str) -> Option<Color> {
-    let h = s.trim().trim_start_matches('#');
-    if h.len() != 6 {
-        return None;
-    }
-    let v = u32::from_str_radix(h, 16).ok()?;
-    let c = |shift: u32| ((v >> shift) & 0xFF) as f32 / 255.0;
-    Some(Color::rgba(c(16), c(8), c(0), 1.0))
-}
-
 /// "Alt+Shift+S" → (modifiers, virtual key).
 pub(super) fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
     let mut mods = HOT_KEY_MODIFIERS(0);

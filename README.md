@@ -43,7 +43,7 @@ notch covers your tabs. LwkNotch never does that:
 | <img src="docs/screenshots/focus.png" width="420"> | **Focus:** a Pomodoro timer (the countdown stays on the small notch) and a quick note. |
 | <img src="docs/screenshots/github.png" width="420"> | **GitHub:** anyone's contribution graph, yearly total and streaks. Just type a username, no login. |
 | <img src="docs/screenshots/sound.png" width="420"> | **Volume mixer:** master volume for your output device and a slider for every app playing sound, with mute. |
-| <img src="docs/screenshots/settings.png" width="420"> | **Settings in the notch:** every feature has an on/off switch, plus size and monitor choices. |
+| <img src="docs/screenshots/settings.png" width="420"> | **Settings in the notch:** every feature has an on/off switch, plus size and monitor choices. **Themes:** eight colour themes, accent swatches or your Windows accent colour, an optional glow and three animation speeds, all applied live. |
 
 And also:
 
@@ -136,7 +136,11 @@ Highlights:
 |---|---|---|
 | `style` | `"glass"` | `"glass"` (dark translucent) or `"solid"` (black) |
 | `glass_tint` | `0.86` | Darkness of the glass, 0–1 |
+| `theme` | `"midnight"` | Colour theme: `midnight`, `graphite`, `ocean`, `forest`, `rose`, `sunset`, `lavender`, `mono` |
 | `accent_color` | `"#D97757"` | Highlight color (today, timer, buttons) |
+| `accent_source` | `"custom"` | `"custom"` (uses `accent_color`) or `"windows"` (follows the Windows accent colour) |
+| `glow` | `false` | Thin accent glow around the notch; pop-ups glow in their own colour |
+| `animation_speed` | `1.0` | Relaxed 0.7 · Normal 1.0 · Snappy 1.4 |
 | `ui_scale` | `1.0` | Overall size (Small 0.9 · Normal 1.0 · Large 1.15 · Larger 1.3) |
 | `monitor` | `0` | 0 = primary, 1.. = other monitors |
 | `collapsed_width` / `expanded_width` | `190` / `440` | Sizes in DIPs |
