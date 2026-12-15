@@ -83,7 +83,7 @@ it from the new place: Start with Windows and the Claude hooks follow it.
 > Windows SmartScreen may warn about an unrecognized app because the exe isn't
 > code-signed. Choose **More info → Run anyway**, or build it yourself.
 
-With [Scoop](https://scoop.sh) (once a release is published):
+With [Scoop](https://scoop.sh):
 
 ```powershell
 scoop install https://raw.githubusercontent.com/LwkMoon/LwkNotch/main/packaging/scoop/lwknotch.json

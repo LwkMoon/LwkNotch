@@ -31,11 +31,13 @@ A Dynamic-Island-style notch for Windows that **never gets in your way** and
 - **Phase 4: Productivity** ✅ Quick Snip, Wi-Fi/Bluetooth status, download progress, quick launch, calendar (iCal), Focus timer + note, file shelf.
 - **Phase 5: Polish & release** ✅ settings panel (size, monitor), accent color, global shortcuts, weather, update check, calendar reminders, volume mixer, output-device pop-up, quiet mode, seek, scroll-for-volume, app icon + version info, CI and release workflows, docs.
 
+- **v0.2.0** ✅ themes and accents (Windows / album colour), glow, animation speed, clipboard search, output device switching, playing app on the media card, Bluetooth battery levels, mic mute shortcut, Focus Assist, installer, one-click updates, self-repairing paths, winget manifest.
+
 ## Ideas for later
 
+- Calendar: Join button for Meet / Zoom / Teams links (planned for 0.2.0, moved).
 - Notification takeover (needs a packaged app identity; dropped for now).
 - Windows 11 volume flyout replacement.
-- Switch the output device from the notch.
-- Bluetooth device battery levels.
-- Themes beyond the accent color (light mode).
-- winget package.
+- Battery levels for Bluetooth LE devices (mice, keyboards).
+- Multi-monitor: follow the cursor; checks at 125% / 150% scaling.
+- Light theme, keyboard navigation, code signing, translations.

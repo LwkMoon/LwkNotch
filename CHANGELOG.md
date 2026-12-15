@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.0 (2026-12-15)
+
+### Appearance
+- Eight colour themes (Midnight, Graphite, Ocean, Forest, Rose, Sunset,
+  Lavender, Mono) in a new Appearance section of the settings.
+- Accent swatches, the Windows accent colour, or the album art's colour
+  while music plays.
+- Optional glow around the notch; pop-ups glow in their own colour.
+- Relaxed / Normal / Snappy animation speeds.
+
+### Features
+- Clipboard search: filter the history as you type; Enter copies the top
+  match and closes the notch.
+- Switch the output device from the Sound panel.
+- The media card shows which app is playing, with its icon.
+- Bluetooth earbuds and headsets show their battery level in the connect
+  pop-up and the header, with a warning at 20% and 10%.
+- Alt+Shift+M mutes the microphone (pop-up and a red dot while muted).
+- Pop-ups stay quiet while Windows Focus Assist is on.
+
+### Install and updates
+- Per-user installer (no admin): Start menu entry, optional autostart,
+  uninstaller that also removes the Claude Code hooks.
+- One-click updates: download, SHA-256 check and silent install from the
+  update pop-up.
+- Start with Windows and the Claude Code hooks follow the exe when it moves.
+- `lwknotch --quit` closes a running notch cleanly.
+
 ## 0.1.0 (2026-12-14)
 
 The first release.

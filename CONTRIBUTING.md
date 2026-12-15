@@ -67,4 +67,7 @@ The release workflow builds `lwknotch.exe`, a zip, the installer
 Setup) and SHA-256 checksums, and creates a **draft** GitHub release with
 those notes. The installer's checksum file is what one-click updates verify
 against, so keep both assets in every release. Check it, then publish it.
-Finally, update the version and hash in `packaging/scoop/lwknotch.json`.
+Finally, update the version and hash in `packaging/scoop/lwknotch.json`, and
+the version, URL and installer hash in `packaging/winget/` (then submit those
+three files to [winget-pkgs](https://github.com/microsoft/winget-pkgs) under
+`manifests/l/LwkMoon/LwkNotch/<version>/`).
