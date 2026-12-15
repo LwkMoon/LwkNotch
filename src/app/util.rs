@@ -53,6 +53,7 @@ pub(super) const HOTKEY_TOGGLE: usize = 2;
 pub(super) const HOTKEY_CLIPBOARD: usize = 3;
 pub(super) const HOTKEY_MIC: usize = 4;
 pub(super) const HOTKEY_AWAKE: usize = 5;
+pub(super) const HOTKEY_COLOUR: usize = 6;
 
 /// "Alt+Shift+S" → (modifiers, virtual key).
 pub(super) fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {

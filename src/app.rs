@@ -137,6 +137,8 @@ enum Ev {
     SnipMove(i32, i32),
     SnipUp(i32, i32),
     SnipCancel,
+    /// A key pressed on the frozen screen (arrows and Enter for the colour picker).
+    SnipKey(u16),
     WindowsAccent,
     Mic,
     Quit,
@@ -318,6 +320,11 @@ enum Transient {
     Mic(Option<bool>),
     /// Keep awake turned on for this many minutes (0 = until turned off), or off (None).
     Awake(Option<u32>),
+    /// A picked colour, and the format that was copied (None = copying failed).
+    Colour {
+        rgb: [u8; 3],
+        format: Option<crate::colour::Format>,
+    },
     /// `busy`: downloading / installing after a click.
     Update {
         release: crate::updates::Release,
@@ -338,6 +345,7 @@ impl Transient {
             Transient::AudioDevice(_) => (360.0, 44.0),
             Transient::Update { .. } => (340.0, 44.0),
             Transient::Awake(_) => (330.0, 44.0),
+            Transient::Colour { .. } => (440.0, 84.0),
             _ => (300.0, 44.0),
         }
     }
@@ -351,6 +359,7 @@ impl Transient {
                 | Transient::TimerDone(_)
                 | Transient::Update { .. }
                 | Transient::Reminder(_)
+                | Transient::Colour { .. }
         )
     }
 
@@ -394,6 +403,8 @@ enum Btn {
     OutputMenu,
     Output(usize),
     Awake,
+    ColourRecent(usize),
+    ColourFormat(usize),
     OpenSettingsFile,
     SnipSave,
     SnipCopy,
@@ -586,6 +597,8 @@ pub struct App {
     quiet_until: Option<i64>,
     /// Keep awake is on: Some(end time in UTC ms, or None = until turned off).
     awake: Option<Option<i64>>,
+    /// Colours picked this session, newest first.
+    colours: Vec<[u8; 3]>,
     mixer: Option<crate::mixer::Mixer>,
     mixer_read_ms: i64,
     /// Slider being dragged and its track.
@@ -721,6 +734,7 @@ impl App {
                 reminded: std::collections::HashSet::new(),
                 quiet_until: None,
                 awake: None,
+                colours: Vec::new(),
                 mixer: None,
                 mixer_read_ms: 0,
                 slider_drag: None,
@@ -926,6 +940,10 @@ impl App {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_CLIPBOARD as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_MIC as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_AWAKE as i32);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_COLOUR as i32);
+            if let Some((mods, vk)) = parse_hotkey(&self.s.colour_hotkey) {
+                let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_COLOUR as i32, mods | MOD_NOREPEAT, vk);
+            }
             if let Some((mods, vk)) = parse_hotkey(&self.s.keep_awake_hotkey) {
                 let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_AWAKE as i32, mods | MOD_NOREPEAT, vk);
             }
@@ -988,6 +1006,7 @@ impl App {
             Transient::Mic(Some(true)) | Transient::Mic(None) => RED,
             Transient::Mic(Some(false)) => GREEN,
             Transient::Awake(Some(_)) => AMBER,
+            Transient::Colour { rgb, .. } => snip_ui::colour_of(*rgb),
             _ => return None,
         })
     }
@@ -1421,8 +1440,9 @@ impl App {
                 }
             }
             Ev::Hotkey(HOTKEY_AWAKE) => self.toggle_awake(),
+            Ev::Hotkey(HOTKEY_COLOUR) => self.start_colour_pick(),
             Ev::Hotkey(_) => {}
-            ev @ (Ev::SnipDown(..) | Ev::SnipMove(..) | Ev::SnipUp(..) | Ev::SnipCancel) => self.on_snip_event(ev),
+            ev @ (Ev::SnipDown(..) | Ev::SnipMove(..) | Ev::SnipUp(..) | Ev::SnipCancel | Ev::SnipKey(_)) => self.on_snip_event(ev),
             Ev::Wifi(kind) => {
                 let now = wifi::current();
                 if kind == wifi::CHANGED_CONNECTION && self.s.wifi_hud && now.connected != self.wifi.connected {
@@ -1769,6 +1789,17 @@ impl App {
             Btn::CalClear => self.clear_calendars(),
             Btn::TimerToggle => self.timer_toggle(),
             Btn::TimerReset => self.timer_reset(),
+            Btn::ColourRecent(i) => {
+                if let Some(&rgb) = self.colours.get(i) {
+                    self.copy_colour(rgb, crate::colour::Format::from_id(&self.s.colour_format));
+                }
+            }
+            Btn::ColourFormat(i) => {
+                if let (Some(Transient::Colour { rgb, .. }), Some(&fmt)) = (&self.transient, crate::colour::FORMATS.get(i)) {
+                    let rgb = *rgb;
+                    self.copy_colour(rgb, fmt);
+                }
+            }
             Btn::Awake => {
                 self.toggle_awake();
                 self.dirty = true;
@@ -1842,6 +1873,11 @@ impl App {
         const ID_PANEL: u32 = 18;
         const ID_QUIET: u32 = 20;
         const ID_AWAKE: u32 = 21;
+        const ID_COLOUR: u32 = 22;
+        let colour_label = match parse_hotkey(&self.s.colour_hotkey) {
+            Some(_) => format!("Pick a colour\t{}", self.s.colour_hotkey.trim()),
+            None => "Pick a colour".to_string(),
+        };
         let mut awake_label = match self.awake {
             Some(Some(end)) => format!("Keep awake ({} left)", crate::awake::left_label(end - usage::now_ms())),
             _ => "Keep awake".to_string(),
@@ -1861,6 +1897,7 @@ impl App {
             tray::Item::Separator,
             tray::Item::Action { id: ID_OPEN, label: "Open the notch\tAlt+Shift+N", checked: false, enabled: true },
             tray::Item::Action { id: ID_SNIP, label: "Quick Snip\tAlt+Shift+S", checked: false, enabled: true },
+            tray::Item::Action { id: ID_COLOUR, label: &colour_label, checked: false, enabled: true },
             tray::Item::Action { id: ID_PANEL, label: "Settings…", checked: false, enabled: true },
             tray::Item::Action { id: ID_AWAKE, label: &awake_label, checked: self.awake.is_some(), enabled: true },
             tray::Item::Action { id: ID_QUIET, label: "Pause pop-ups for 1 hour", checked: self.quiet(), enabled: true },
@@ -1890,6 +1927,7 @@ impl App {
             }
             Some(ID_SNIP) => self.start_snip(),
             Some(ID_AWAKE) => self.toggle_awake(),
+            Some(ID_COLOUR) => self.start_colour_pick(),
             Some(ID_PANEL) => {
                 self.prev_tab = if self.tab == Tab::Settings { Tab::Home } else { self.tab };
                 self.autostart_cached = autostart::is_enabled();

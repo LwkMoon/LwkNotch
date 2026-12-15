@@ -152,6 +152,10 @@ pub struct Settings {
     pub keep_awake_minutes: u32,
     /// Keep the screen on too, not just the PC.
     pub keep_awake_screen: bool,
+    /// Global shortcut for the colour picker ("" = none).
+    pub colour_hotkey: String,
+    /// How a picked colour is copied: "hex", "rgb" or "hsl".
+    pub colour_format: String,
 }
 
 impl Default for Settings {
@@ -215,6 +219,8 @@ impl Default for Settings {
             keep_awake_hotkey: "Alt+Shift+K".into(),
             keep_awake_minutes: 60,
             keep_awake_screen: true,
+            colour_hotkey: "Alt+Shift+C".into(),
+            colour_format: "hex".into(),
         }
     }
 }

@@ -13,6 +13,7 @@ mod awake;
 mod bluetooth;
 mod calendar;
 mod clipboard;
+mod colour;
 mod coverage;
 mod downloads;
 mod dragdrop;

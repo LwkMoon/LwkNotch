@@ -279,6 +279,12 @@ fn set_data(owner: HWND, format: u32, bytes: &[u8]) -> bool {
     }
 }
 
+/// Put text on the clipboard.
+pub fn set_text(owner: HWND, text: &str) -> bool {
+    let bytes: Vec<u8> = text.encode_utf16().chain(Some(0)).flat_map(|c| c.to_le_bytes()).collect();
+    set_data(owner, CF_UNICODETEXT, &bytes)
+}
+
 /// Put a top-down BGRA image on the clipboard.
 pub fn set_image(owner: HWND, w: u32, h: u32, px: &[u8]) -> bool {
     set_data(owner, CF_DIB, &bgra_to_dib(w, h, px))

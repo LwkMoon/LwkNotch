@@ -20,6 +20,7 @@ impl App {
                 | Transient::Welcome
                 | Transient::Mic(_)
                 | Transient::Awake(_)
+                | Transient::Colour { .. }
         );
         let focus_assist = self.s.respect_focus_assist && crate::mic::focus_assist_on();
         if (self.quiet() || focus_assist) && !own_action {
@@ -40,7 +41,7 @@ impl App {
             Transient::Welcome => 12_000,
             Transient::Reminder(_) => 15_000,
             Transient::TimerDone(_) => 10_000,
-            Transient::Snip => 8_000,
+            Transient::Snip | Transient::Colour { .. } => 8_000,
             Transient::Download { path: Some(_), .. } => 5_000,
             _ => self.s.hud_duration_ms,
         };
@@ -247,6 +248,7 @@ impl App {
                 f.text(status, Rect::new(r.right() - pad - sw, r.y, sw, r.h), 12.0, Weight::Regular, Align::Right, c.with_alpha(a));
             }
             Transient::Snip => self.draw_snip_preview(f, r, a),
+            Transient::Colour { rgb, format } => self.draw_colour_popup(f, r, *rgb, *format, a),
             Transient::Mic(state) => {
                 let off = *state != Some(false);
                 f.icon('\u{E720}', icon, 15.0, Color::white(0.95 * a));
