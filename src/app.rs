@@ -418,6 +418,12 @@ enum Btn {
     ClipItem(usize),
     ClipPin(usize),
     ClipDelete(usize),
+    /// Read the text in an image item.
+    ClipText(usize),
+    /// The colour picker / text from screen buttons in the Clipboard tab.
+    ClipColour,
+    ClipScreenText,
+    MicMute,
     ClipClear,
     Field(Field),
     GithubRefresh,
@@ -442,6 +448,9 @@ enum Tab {
 const GLYPH_PIN: char = '\u{E718}';
 const GLYPH_DELETE: char = '\u{E711}';
 const GLYPH_IMAGE: char = '\u{EB9F}';
+const GLYPH_EYEDROPPER: char = '\u{EF3C}';
+/// "Aa": text from screen / copy the text in an image.
+const GLYPH_TEXT: char = '\u{E8D2}';
 const GLYPH_REFRESH: char = '\u{E72C}';
 const GLYPH_EDIT: char = '\u{E70F}';
 const CLIP_ROW: f32 = 34.0;
@@ -550,6 +559,10 @@ pub struct App {
     clip: Clipboard,
     clip_scroll: f32,
     clip_flash: Option<u64>,
+    /// A short note shown instead of a clipboard item's preview ("Reading text…").
+    clip_note: Option<(u64, String)>,
+    /// The image item whose text is being read (its result shows on that row).
+    ocr_clip: Option<u64>,
     /// Clipboard search text (kept while the tab is open).
     clip_query: String,
     gh: Option<Contributions>,
@@ -704,6 +717,8 @@ impl App {
                 clip: Clipboard::new(hwnd),
                 clip_scroll: 0.0,
                 clip_flash: None,
+                clip_note: None,
+                ocr_clip: None,
                 clip_query: String::new(),
                 gh: github::load_cache(),
                 gh_error: None,
@@ -1303,6 +1318,7 @@ impl App {
             Ev::Timer(T_FLASH) => {
                 self.kill_timer(T_FLASH);
                 self.clip_flash = None;
+                self.clip_note = None;
                 self.dirty = true;
             }
             Ev::Usage => {
@@ -1848,6 +1864,22 @@ impl App {
             Btn::ClipItem(i) => self.copy_clip(i),
             Btn::ClipPin(i) => self.clip.toggle_pin(i),
             Btn::ClipDelete(i) => self.clip.remove(i),
+            Btn::ClipText(i) => {
+                if let Some((w, h, px)) = self.clip.image_pixels(i) {
+                    let id = self.clip.items()[i].id;
+                    self.ocr_clip = Some(id);
+                    self.clip_note = Some((id, "Reading text…".into()));
+                    self.kill_timer(T_FLASH);
+                    crate::ocr::read(w, h, px, self.hwnd, WM_APP_OCR);
+                }
+            }
+            Btn::ClipColour => self.start_colour_pick(),
+            Btn::ClipScreenText => self.start_text_pick(),
+            Btn::MicMute => {
+                if !crate::mic::toggle() {
+                    self.show_transient(Transient::Mic(None));
+                }
+            }
             Btn::ClipClear => {
                 self.clip.clear();
                 self.clip_scroll = 0.0;
@@ -1900,6 +1932,11 @@ impl App {
         const ID_AWAKE: u32 = 21;
         const ID_COLOUR: u32 = 22;
         const ID_TEXT: u32 = 23;
+        const ID_MIC: u32 = 24;
+        let mic_label = match parse_hotkey(&self.s.mic_hotkey) {
+            Some(_) => format!("Mute microphone\t{}", self.s.mic_hotkey.trim()),
+            None => "Mute microphone".to_string(),
+        };
         let text_label = match parse_hotkey(&self.s.text_hotkey) {
             Some(_) => format!("Copy text from screen\t{}", self.s.text_hotkey.trim()),
             None => "Copy text from screen".to_string(),
@@ -1931,6 +1968,7 @@ impl App {
             tray::Item::Action { id: ID_TEXT, label: &text_label, checked: false, enabled: true },
             tray::Item::Action { id: ID_PANEL, label: "Settings…", checked: false, enabled: true },
             tray::Item::Action { id: ID_AWAKE, label: &awake_label, checked: self.awake.is_some(), enabled: true },
+            tray::Item::Action { id: ID_MIC, label: &mic_label, checked: self.mic.1, enabled: self.mic.0 },
             tray::Item::Action { id: ID_QUIET, label: "Pause pop-ups for 1 hour", checked: self.quiet(), enabled: true },
             tray::Item::Separator,
             tray::Item::Action { id: ID_AUTOHIDE, label: "Auto-hide when covered", checked: self.s.auto_hide, enabled: true },
@@ -1960,6 +1998,9 @@ impl App {
             Some(ID_AWAKE) => self.toggle_awake(),
             Some(ID_COLOUR) => self.start_colour_pick(),
             Some(ID_TEXT) => self.start_text_pick(),
+            Some(ID_MIC) => {
+                crate::mic::toggle();
+            }
             Some(ID_PANEL) => {
                 self.prev_tab = if self.tab == Tab::Settings { Tab::Home } else { self.tab };
                 self.autostart_cached = autostart::is_enabled();

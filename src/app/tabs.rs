@@ -224,6 +224,17 @@ impl App {
         let pad = 14.0;
         let n = self.clip.items().len();
         let dim = Color::white(0.42 * a);
+        // Screen tools that put something on the clipboard: pick a colour,
+        // copy text from the screen (same as Alt+Shift+C / Alt+Shift+T).
+        let tools_y = r.y + 38.0;
+        let text_b = Rect::new(r.right() - pad - 26.0, tools_y, 26.0, 26.0);
+        let colour_b = Rect::new(text_b.x - 30.0, tools_y, 26.0, 26.0);
+        for (b, btn, glyph) in [(colour_b, Btn::ClipColour, GLYPH_EYEDROPPER), (text_b, Btn::ClipScreenText, GLYPH_TEXT)] {
+            let fill = if self.hovered_btn == Some(btn) { 0.14 } else { 0.06 };
+            f.fill_round(b, 8.0, Color::white(fill * a));
+            f.icon(glyph, b, 12.0, Color::white(0.85 * a));
+            self.buttons.push((b, btn));
+        }
         if n == 0 {
             f.text("Copy something and it shows up here", Rect::new(r.x, r.y + 88.0, r.w, 20.0), 12.5, Weight::Regular, Align::Center, dim);
             f.text(
@@ -237,7 +248,7 @@ impl App {
             return;
         }
         // Search box.
-        let search = Rect::new(r.x + pad, r.y + 38.0, r.w - pad * 2.0, 26.0);
+        let search = Rect::new(r.x + pad, tools_y, colour_b.x - 6.0 - r.x - pad, 26.0);
         let editing = self.edit_text(Field::ClipSearch).map(str::to_string);
         let query = editing.clone().unwrap_or_else(|| self.clip_query.clone());
         let btn = Btn::Field(Field::ClipSearch);
@@ -285,7 +296,8 @@ impl App {
                 continue;
             }
             let row = Rect::new(list.x, y + 1.0, list.w, CLIP_ROW - 2.0);
-            let hovered = matches!(self.hovered_btn, Some(Btn::ClipItem(j) | Btn::ClipPin(j) | Btn::ClipDelete(j)) if j == i);
+            let hovered =
+                matches!(self.hovered_btn, Some(Btn::ClipItem(j) | Btn::ClipPin(j) | Btn::ClipDelete(j) | Btn::ClipText(j)) if j == i);
             let (pinned, id, is_image, preview, time_ms, thumb) = {
                 let c = &self.clip.items()[i];
                 (c.pinned, c.id, matches!(c.data, ClipData::Image { .. }), c.preview.clone(), c.time_ms, c.thumb.clone())
@@ -305,15 +317,33 @@ impl App {
                 }
                 tx = tr.right() + 8.0;
             }
-            let right_w = if hovered { 64.0 } else { 44.0 };
+            let right_w = match (hovered, is_image) {
+                (true, true) => 90.0,
+                (true, false) => 64.0,
+                _ => 44.0,
+            };
             let flash = self.clip_flash == Some(id);
-            let label = if flash { "Copied".to_string() } else { preview };
-            let tc = if flash { GREEN.with_alpha(a) } else { Color::white(0.88 * a) };
+            let note = self.clip_note.as_ref().filter(|(nid, _)| *nid == id).map(|(_, t)| t.clone());
+            let (label, tc) = match (&note, flash) {
+                (Some(t), _) => (t.clone(), Color::white(0.7 * a)),
+                (None, true) => ("Copied".to_string(), GREEN.with_alpha(a)),
+                (None, false) => (preview, Color::white(0.88 * a)),
+            };
             f.text(&label, Rect::new(tx, row.y, row.right() - right_w - tx, row.h), 12.0, Weight::Regular, Align::Left, tc);
             self.buttons.push((row, Btn::ClipItem(i)));
             if hovered {
                 let pin = Rect::new(row.right() - 56.0, row.cy() - 12.0, 24.0, 24.0);
                 let del = Rect::new(row.right() - 30.0, row.cy() - 12.0, 24.0, 24.0);
+                if is_image {
+                    // Copy the text in this image.
+                    let b = Rect::new(row.right() - 82.0, row.cy() - 12.0, 24.0, 24.0);
+                    let btn = Btn::ClipText(i);
+                    if self.hovered_btn == Some(btn) {
+                        f.fill_circle(b.cx(), b.cy(), 11.0, Color::white(0.12 * a));
+                    }
+                    f.icon(GLYPH_TEXT, b, 11.0, Color::white(0.8 * a));
+                    self.buttons.push((b, btn));
+                }
                 for (b, g, btn) in [(pin, GLYPH_PIN, Btn::ClipPin(i)), (del, GLYPH_DELETE, Btn::ClipDelete(i))] {
                     if self.hovered_btn == Some(btn) {
                         f.fill_circle(b.cx(), b.cy(), 11.0, Color::white(0.12 * a));

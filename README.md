@@ -59,7 +59,11 @@ And also:
   last 8 colours.
 - **Text from screen** (`Alt+Shift+T`): drag over any text, even in a picture
   or a video, and it's copied. It uses the text recognition built into Windows,
-  so it works offline.
+  so it works offline. Images in the clipboard history have a button that
+  copies their text too.
+- **A button for every shortcut:** the colour picker and text from screen sit
+  next to the clipboard search, the microphone mute is in the Sound panel, and
+  all of them are in the tray menu.
 - **Clipboard history:** the last 25 things you copied, text and images. Pin
   favourites; anything password managers mark as private is never recorded.
 - **File shelf:** drag files onto the notch (it peeks open mid-drag), then drag

@@ -11,6 +11,11 @@
   RGB or HSL. The pop-up shows all three formats and the last 8 colours.
 - Text from screen (`Alt+Shift+T` or the tray menu): drag over any text and
   Windows' offline OCR reads it and copies it.
+- Copy the text in an image: hover an image in the Clipboard tab and click
+  the Aa button.
+- Every shortcut now has a button too: the colour picker and text from screen
+  sit next to the clipboard search, and the microphone mute is in the Sound
+  panel and the tray menu.
 
 ### Settings
 - Quick Snip, the colour picker and text from screen are grouped under

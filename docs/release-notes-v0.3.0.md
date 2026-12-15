@@ -13,6 +13,12 @@ Still one small native app that uses **0% CPU when idle**. None of the new tools
 - Drag over any text, even in a picture, a video or an app that won't let you select it, and it's copied.
 - Uses the text recognition built into Windows: it works offline and nothing leaves your PC.
 
+**Copy the text in an image**
+- Hover an image in the Clipboard tab and click **Aa**: its text is read and copied.
+
+**A button for every shortcut**
+- The colour picker and text from screen sit next to the clipboard search, the microphone mute is in the Sound panel, and all of them are in the tray menu too.
+
 **Keep awake** (`Alt+Shift+K`)
 - Stops your PC from sleeping for 30 minutes, 1 or 2 hours, or until you turn it off. The screen stays on too, unless you switch that off.
 - Turn it on from the shortcut, the cup in the Focus tab or the tray menu. An amber dot shows on the small notch while it's on.

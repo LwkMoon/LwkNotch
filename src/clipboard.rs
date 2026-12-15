@@ -231,6 +231,12 @@ impl Clipboard {
         set_data(owner, format, &bytes)
     }
 
+    /// The pixels of an image item (top-down BGRA), to read its text.
+    pub fn image_pixels(&self, index: usize) -> Option<(u32, u32, Vec<u8>)> {
+        let ClipData::Image { png } = &self.items.get(index)?.data else { return None };
+        decode_png(self.wic.as_ref()?, png)
+    }
+
     pub fn toggle_pin(&mut self, index: usize) {
         if let Some(c) = self.items.get_mut(index) {
             c.pinned = !c.pinned;

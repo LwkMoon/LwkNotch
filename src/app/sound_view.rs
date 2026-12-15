@@ -123,8 +123,26 @@ impl App {
             );
             return;
         };
+        // Microphone mute (same as Alt+Shift+M), right of the output picker.
+        let has_mic = self.mic.0;
+        let mic_w = if has_mic { 36.0 } else { 0.0 };
+        if has_mic {
+            let b = Rect::new(r.right() - pad - 28.0, top, 28.0, 28.0);
+            let mic_muted = self.mic.1;
+            if mic_muted {
+                f.fill_circle(b.cx(), b.cy(), 14.0, RED.with_alpha(0.22 * a));
+            } else if self.hovered_btn == Some(Btn::MicMute) {
+                f.fill_circle(b.cx(), b.cy(), 14.0, Color::white(0.12 * a));
+            }
+            let c = if mic_muted { RED } else { Color::white(0.9) };
+            f.icon(GLYPH_MIC, b, 12.0, c.with_alpha(a));
+            if mic_muted {
+                f.line(b.x + 8.0, b.bottom() - 7.0, b.right() - 8.0, b.y + 7.0, RED.with_alpha(a), 1.6);
+            }
+            self.buttons.push((b, Btn::MicMute));
+        }
         // Output device: click to pick another one.
-        let out = Rect::new(r.x + pad, top, r.w - pad * 2.0, 28.0);
+        let out = Rect::new(r.x + pad, top, r.w - pad * 2.0 - mic_w, 28.0);
         let open = self.sound_outputs.is_some();
         if open || self.hovered_btn == Some(Btn::OutputMenu) {
             f.fill_round(out, 9.0, Color::white(if open { 0.1 } else { 0.07 } * a));

@@ -411,6 +411,21 @@ impl App {
             }
             Err(e) => TextRead::Failed(e),
         };
+        // Read from a clipboard image: say so on its row while the notch is open.
+        if let Some(id) = self.ocr_clip.take()
+            && self.expanded
+        {
+            let note = match &t {
+                TextRead::Copied { lines: 1, .. } => "Copied 1 line of text".to_string(),
+                TextRead::Copied { lines, .. } => format!("Copied {lines} lines of text"),
+                TextRead::Empty => "No text found in this image".to_string(),
+                TextRead::Failed(e) => e.clone(),
+            };
+            self.clip_note = Some((id, note));
+            self.set_timer(T_FLASH, 2500);
+            self.dirty = true;
+            return;
+        }
         self.show_transient(Transient::Text(t));
     }
 
