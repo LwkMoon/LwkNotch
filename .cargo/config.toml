@@ -1,0 +1,4 @@
+# Link the C runtime into the exe so it runs on PCs without the
+# Visual C++ Redistributable (clean installs, winget's test machines).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
