@@ -88,6 +88,28 @@ impl App {
         self.update_targets();
     }
 
+    /// Keep awake on (for the length set in settings) or off, with a pop-up.
+    pub(super) fn toggle_awake(&mut self) {
+        let on = self.awake.is_none();
+        self.set_awake(on);
+        self.show_transient(Transient::Awake(on.then_some(self.s.keep_awake_minutes)));
+    }
+
+    pub(super) fn set_awake(&mut self, on: bool) {
+        self.kill_timer(T_AWAKE);
+        self.awake = None;
+        if on {
+            let min = self.s.keep_awake_minutes;
+            let ms = min as i64 * 60_000;
+            self.awake = Some((min > 0).then(|| usage::now_ms() + ms));
+            if min > 0 {
+                self.set_timer(T_AWAKE, ms as u32);
+            }
+        }
+        crate::awake::set(on, self.s.keep_awake_screen);
+        self.update_targets();
+    }
+
     pub(super) fn timer_reset(&mut self) {
         let mode = self.timer.as_ref().map(|t| t.mode).unwrap_or(Mode::Focus);
         self.timer = Some(Timer::new(mode, self.timer_minutes(mode)));
@@ -206,6 +228,17 @@ impl App {
         self.buttons.push((main, Btn::TimerToggle));
         let reset = Rect::new(main.right() + 8.0, by + 1.0, 28.0, 28.0);
         self.button(f, reset, Btn::TimerReset, GLYPH_RESET, 11.0, a);
+        // Keep awake, left of Start: amber while it's on.
+        let cup = Rect::new(main.x - 36.0, by + 1.0, 28.0, 28.0);
+        let on = self.awake.is_some();
+        if on {
+            f.fill_circle(cup.cx(), cup.cy(), cup.w / 2.0, AMBER.with_alpha(0.2 * a));
+        } else if self.hovered_btn == Some(Btn::Awake) {
+            f.fill_circle(cup.cx(), cup.cy(), cup.w / 2.0, Color::white(0.12 * a));
+        }
+        let c = if on { AMBER } else { Color::white(0.92) };
+        draw_cup(f, cup.cx() + 0.5, cup.cy() + 0.5, 0.78, c.with_alpha(a));
+        self.buttons.push((cup, Btn::Awake));
 
         // Quick note.
         let note = Rect::new(left.right() + 18.0, top, r.right() - pad - left.right() - 18.0, r.h - 40.0 - 14.0);

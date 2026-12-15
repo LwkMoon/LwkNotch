@@ -146,6 +146,12 @@ pub struct Settings {
     pub mic_hotkey: String,
     /// Pop-ups stay quiet while Windows' Focus Assist is on (like Quiet mode).
     pub respect_focus_assist: bool,
+    /// Global shortcut that turns Keep awake on / off ("" = none).
+    pub keep_awake_hotkey: String,
+    /// How long Keep awake lasts, in minutes (0 = until turned off).
+    pub keep_awake_minutes: u32,
+    /// Keep the screen on too, not just the PC.
+    pub keep_awake_screen: bool,
 }
 
 impl Default for Settings {
@@ -206,6 +212,9 @@ impl Default for Settings {
             ui_scale: 1.0,
             mic_hotkey: "Alt+Shift+M".into(),
             respect_focus_assist: true,
+            keep_awake_hotkey: "Alt+Shift+K".into(),
+            keep_awake_minutes: 60,
+            keep_awake_screen: true,
         }
     }
 }
@@ -230,6 +239,7 @@ impl Settings {
         self.focus_minutes = self.focus_minutes.clamp(1, 240);
         self.ui_scale = if self.ui_scale.is_finite() { self.ui_scale.clamp(0.7, 1.6) } else { 1.0 };
         self.break_minutes = self.break_minutes.clamp(1, 120);
+        self.keep_awake_minutes = self.keep_awake_minutes.min(24 * 60);
         self
     }
 }

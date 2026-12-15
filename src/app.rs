@@ -96,6 +96,7 @@ const T_FLASH: usize = 10; // "Copied" feedback in the clipboard list
 const T_TIMER: usize = 11; // focus timer, once a second while running
 const T_REMIND: usize = 12; // next calendar reminder
 const T_QUIET: usize = 13; // end of quiet mode
+const T_AWAKE: usize = 14; // end of keep awake
 
 #[derive(Debug)]
 enum Ev {
@@ -273,6 +274,7 @@ const GREEN: Color = Color::rgba(0.19, 0.82, 0.35, 1.0);
 const RED: Color = Color::rgba(1.0, 0.27, 0.23, 1.0);
 const ORANGE: Color = Color::rgba(1.0, 0.62, 0.04, 1.0);
 const BLUE: Color = Color::rgba(0.04, 0.52, 1.0, 1.0);
+const AMBER: Color = Color::rgba(1.0, 0.8, 0.25, 1.0);
 
 /// Short-lived pop-ups shown in the notch.
 #[derive(Clone, Debug)]
@@ -314,6 +316,8 @@ enum Transient {
     AudioDevice(String),
     /// Microphone muted (Some(true)), unmuted, or no microphone (None).
     Mic(Option<bool>),
+    /// Keep awake turned on for this many minutes (0 = until turned off), or off (None).
+    Awake(Option<u32>),
     /// `busy`: downloading / installing after a click.
     Update {
         release: crate::updates::Release,
@@ -333,6 +337,7 @@ impl Transient {
             Transient::Reminder(_) => (400.0, 74.0),
             Transient::AudioDevice(_) => (360.0, 44.0),
             Transient::Update { .. } => (340.0, 44.0),
+            Transient::Awake(_) => (330.0, 44.0),
             _ => (300.0, 44.0),
         }
     }
@@ -388,6 +393,7 @@ enum Btn {
     Mute(Slider),
     OutputMenu,
     Output(usize),
+    Awake,
     OpenSettingsFile,
     SnipSave,
     SnipCopy,
@@ -578,6 +584,8 @@ pub struct App {
     reminded: std::collections::HashSet<(i64, String)>,
     /// Pop-ups paused until this time (UTC ms).
     quiet_until: Option<i64>,
+    /// Keep awake is on: Some(end time in UTC ms, or None = until turned off).
+    awake: Option<Option<i64>>,
     mixer: Option<crate::mixer::Mixer>,
     mixer_read_ms: i64,
     /// Slider being dragged and its track.
@@ -712,6 +720,7 @@ impl App {
                 settings_text: std::fs::read_to_string(settings::path()).unwrap_or_default(),
                 reminded: std::collections::HashSet::new(),
                 quiet_until: None,
+                awake: None,
                 mixer: None,
                 mixer_read_ms: 0,
                 slider_drag: None,
@@ -916,6 +925,10 @@ impl App {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_CLIPBOARD as i32);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_MIC as i32);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_AWAKE as i32);
+            if let Some((mods, vk)) = parse_hotkey(&self.s.keep_awake_hotkey) {
+                let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_AWAKE as i32, mods | MOD_NOREPEAT, vk);
+            }
             if let Some((mods, vk)) = parse_hotkey(&self.s.mic_hotkey) {
                 let _ = RegisterHotKey(Some(self.hwnd), HOTKEY_MIC as i32, mods | MOD_NOREPEAT, vk);
             }
@@ -974,6 +987,7 @@ impl App {
             Transient::Agent(_) => CLAUDE,
             Transient::Mic(Some(true)) | Transient::Mic(None) => RED,
             Transient::Mic(Some(false)) => GREEN,
+            Transient::Awake(Some(_)) => AMBER,
             _ => return None,
         })
     }
@@ -1356,6 +1370,10 @@ impl App {
                 self.schedule_reminder();
                 self.dirty = true;
             }
+            Ev::Timer(T_AWAKE) => {
+                self.set_awake(false);
+                self.show_transient(Transient::Awake(None));
+            }
             Ev::Timer(T_QUIET) => {
                 self.kill_timer(T_QUIET);
                 self.quiet_until = None;
@@ -1402,6 +1420,7 @@ impl App {
                     self.show_transient(Transient::Mic(None));
                 }
             }
+            Ev::Hotkey(HOTKEY_AWAKE) => self.toggle_awake(),
             Ev::Hotkey(_) => {}
             ev @ (Ev::SnipDown(..) | Ev::SnipMove(..) | Ev::SnipUp(..) | Ev::SnipCancel) => self.on_snip_event(ev),
             Ev::Wifi(kind) => {
@@ -1750,6 +1769,10 @@ impl App {
             Btn::CalClear => self.clear_calendars(),
             Btn::TimerToggle => self.timer_toggle(),
             Btn::TimerReset => self.timer_reset(),
+            Btn::Awake => {
+                self.toggle_awake();
+                self.dirty = true;
+            }
             Btn::TimerMode(brk) => self.timer_mode(if brk { Mode::Break } else { Mode::Focus }),
             Btn::TimerAdjust(d) => self.timer_adjust(d),
             Btn::ShelfItem(i) => {
@@ -1818,6 +1841,14 @@ impl App {
         const ID_SNIP: u32 = 17;
         const ID_PANEL: u32 = 18;
         const ID_QUIET: u32 = 20;
+        const ID_AWAKE: u32 = 21;
+        let mut awake_label = match self.awake {
+            Some(Some(end)) => format!("Keep awake ({} left)", crate::awake::left_label(end - usage::now_ms())),
+            _ => "Keep awake".to_string(),
+        };
+        if parse_hotkey(&self.s.keep_awake_hotkey).is_some() {
+            awake_label = format!("{awake_label}\t{}", self.s.keep_awake_hotkey.trim());
+        }
         let autostart_on = autostart::is_enabled();
         let claude_on = agent::hooks_installed();
         let title = format!("LwkNotch {}", env!("CARGO_PKG_VERSION"));
@@ -1831,6 +1862,7 @@ impl App {
             tray::Item::Action { id: ID_OPEN, label: "Open the notch\tAlt+Shift+N", checked: false, enabled: true },
             tray::Item::Action { id: ID_SNIP, label: "Quick Snip\tAlt+Shift+S", checked: false, enabled: true },
             tray::Item::Action { id: ID_PANEL, label: "Settings…", checked: false, enabled: true },
+            tray::Item::Action { id: ID_AWAKE, label: &awake_label, checked: self.awake.is_some(), enabled: true },
             tray::Item::Action { id: ID_QUIET, label: "Pause pop-ups for 1 hour", checked: self.quiet(), enabled: true },
             tray::Item::Separator,
             tray::Item::Action { id: ID_AUTOHIDE, label: "Auto-hide when covered", checked: self.s.auto_hide, enabled: true },
@@ -1857,6 +1889,7 @@ impl App {
                 self.update_targets();
             }
             Some(ID_SNIP) => self.start_snip(),
+            Some(ID_AWAKE) => self.toggle_awake(),
             Some(ID_PANEL) => {
                 self.prev_tab = if self.tab == Tab::Settings { Tab::Home } else { self.tab };
                 self.autostart_cached = autostart::is_enabled();
@@ -1896,6 +1929,7 @@ impl App {
     /// Close for good: give Windows its volume pop-up back, remove the tray icon.
     fn quit(&mut self) {
         osd::restore();
+        crate::awake::set(false, false);
         self.tray.remove();
         unsafe {
             let _ = DestroyWindow(self.hwnd);

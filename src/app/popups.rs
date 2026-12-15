@@ -19,6 +19,7 @@ impl App {
                 | Transient::TimerDone(_)
                 | Transient::Welcome
                 | Transient::Mic(_)
+                | Transient::Awake(_)
         );
         let focus_assist = self.s.respect_focus_assist && crate::mic::focus_assist_on();
         if (self.quiet() || focus_assist) && !own_action {
@@ -265,6 +266,23 @@ impl App {
                         c.with_alpha(a),
                     );
                 }
+            }
+            Transient::Awake(state) => {
+                let c = if state.is_some() { AMBER } else { Color::white(0.95) };
+                draw_cup(f, icon.cx(), icon.cy(), 1.0, c.with_alpha(a));
+                f.text("Keep awake", Rect::new(text_x, r.y, 120.0, r.h), 13.0, Weight::Semibold, Align::Left, Color::white(0.95 * a));
+                let (status, c) = match state {
+                    Some(min) => (crate::awake::duration_label(*min), AMBER),
+                    None => ("Off".to_string(), Color::white(0.5)),
+                };
+                f.text(
+                    &status,
+                    Rect::new(text_x + 110.0, r.y, r.right() - pad - text_x - 110.0, r.h),
+                    12.5,
+                    Weight::Semibold,
+                    Align::Right,
+                    c.with_alpha(a),
+                );
             }
             Transient::AudioDevice(name) => {
                 f.icon(output_glyph(name), icon, 15.0, Color::white(0.95 * a));

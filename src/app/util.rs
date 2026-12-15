@@ -35,11 +35,24 @@ pub(super) fn draw_sparkle(f: &mut Frame, cx: f32, cy: f32, r: f32, c: Color) {
     f.fill_circle(cx, cy, r * 0.22, c);
 }
 
+/// A coffee cup on a saucer, with steam, about 16 px wide at `s` = 1.
+pub(super) fn draw_cup(f: &mut Frame, cx: f32, cy: f32, s: f32, c: Color) {
+    let w = 1.4 * s;
+    // Handle first, so the cup's side covers its inner half.
+    f.stroke_round(Rect::new(cx + 1.5 * s, cy - 1.0 * s, 4.5 * s, 4.5 * s), 2.2 * s, c, w);
+    f.fill_round(Rect::new(cx - 6.0 * s, cy - 2.5 * s, 9.0 * s, 7.5 * s), 2.0 * s, c);
+    f.line(cx - 7.5 * s, cy + 6.5 * s, cx + 5.5 * s, cy + 6.5 * s, c, w);
+    for x in [-3.6, -0.4] {
+        f.line(cx + x * s, cy - 8.0 * s, cx + x * s, cy - 5.0 * s, c, w);
+    }
+}
+
 pub(super) const CLIP_TAB_HEIGHT: f32 = 262.0;
 pub(super) const HOTKEY_SNIP: usize = 1;
 pub(super) const HOTKEY_TOGGLE: usize = 2;
 pub(super) const HOTKEY_CLIPBOARD: usize = 3;
 pub(super) const HOTKEY_MIC: usize = 4;
+pub(super) const HOTKEY_AWAKE: usize = 5;
 
 /// "Alt+Shift+S" → (modifiers, virtual key).
 pub(super) fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {

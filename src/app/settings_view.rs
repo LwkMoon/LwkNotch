@@ -32,6 +32,8 @@ pub(super) enum Opt {
     ScrollVolume,
     FocusAssist,
     MicShortcut,
+    AwakeShortcut,
+    AwakeScreen,
 }
 
 const ROW: f32 = 30.0;
@@ -45,6 +47,7 @@ pub(super) enum Choice {
     Size,
     Monitor,
     Speed,
+    AwakeFor,
 }
 
 /// Rows of colour swatches.
@@ -101,6 +104,9 @@ const LINES: &[Line] = &[
     Line::Toggle(Opt::Snip, "Quick Snip button (Alt+Shift+S)"),
     Line::Toggle(Opt::SnipAutoSave, "Save every snip to Pictures"),
     Line::Toggle(Opt::MicShortcut, "Mute the microphone with Alt+Shift+M"),
+    Line::Toggle(Opt::AwakeShortcut, "Keep awake with Alt+Shift+K"),
+    Line::Pick(Choice::AwakeFor, "Keep awake for"),
+    Line::Toggle(Opt::AwakeScreen, "Keep the screen on too"),
     Line::Toggle(Opt::QuickLaunch, "App shortcuts on Home"),
 ];
 
@@ -132,6 +138,8 @@ impl App {
             Opt::ScrollVolume => s.scroll_volume,
             Opt::FocusAssist => s.respect_focus_assist,
             Opt::MicShortcut => !s.mic_hotkey.trim().is_empty(),
+            Opt::AwakeShortcut => !s.keep_awake_hotkey.trim().is_empty(),
+            Opt::AwakeScreen => s.keep_awake_screen,
         }
     }
 
@@ -175,6 +183,13 @@ impl App {
             Opt::ScrollVolume => s.scroll_volume = on,
             Opt::FocusAssist => s.respect_focus_assist = on,
             Opt::MicShortcut => s.mic_hotkey = if on { "Alt+Shift+M".into() } else { String::new() },
+            Opt::AwakeShortcut => s.keep_awake_hotkey = if on { "Alt+Shift+K".into() } else { String::new() },
+            Opt::AwakeScreen => {
+                s.keep_awake_screen = on;
+                if self.awake.is_some() {
+                    crate::awake::set(true, on);
+                }
+            }
         }
         if o == Opt::Fahrenheit {
             self.refresh_weather(true);
@@ -203,6 +218,7 @@ impl App {
                 }
             }
             Choice::Speed => SPEEDS[speed_index(self.s.animation_speed)].1.to_string(),
+            Choice::AwakeFor => crate::awake::duration_label(self.s.keep_awake_minutes),
         }
     }
 
@@ -214,6 +230,7 @@ impl App {
             }
             Choice::Monitor => self.s.monitor = (self.s.monitor + 1) % monitor_count(),
             Choice::Speed => self.s.animation_speed = SPEEDS[(speed_index(self.s.animation_speed) + 1) % SPEEDS.len()].0,
+            Choice::AwakeFor => self.s.keep_awake_minutes = crate::awake::next_duration(self.s.keep_awake_minutes),
         }
         settings::save(&self.s);
         self.layout_window();

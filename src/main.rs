@@ -9,6 +9,7 @@ mod anim;
 mod app;
 mod audio;
 mod autostart;
+mod awake;
 mod bluetooth;
 mod calendar;
 mod clipboard;

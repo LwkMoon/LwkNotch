@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Features
+- Keep awake (`Alt+Shift+K`, the cup in the Focus tab, or the tray menu):
+  the PC and screen stay on for 30 min, 1 or 2 hours, or until turned off,
+  with an amber dot on the small notch.
+
 ## 0.2.1 (2026-12-15)
 
 ### Install and updates
