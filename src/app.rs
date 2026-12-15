@@ -269,20 +269,45 @@ const BLUE: Color = Color::rgba(0.04, 0.52, 1.0, 1.0);
 /// Short-lived pop-ups shown in the notch.
 #[derive(Clone, Debug)]
 enum Transient {
-    Volume { level: f32, muted: bool },
+    Volume {
+        level: f32,
+        muted: bool,
+    },
     Brightness(u32),
-    Battery { percent: u32, charging: bool, low: bool },
+    Battery {
+        percent: u32,
+        charging: bool,
+        low: bool,
+    },
     Caps(bool),
-    Bluetooth { name: String, connected: bool },
-    Privacy { mic: bool, app: String },
-    Wifi { connected: bool, ssid: String },
+    /// `low`: the battery just dropped to a warning level.
+    Bluetooth {
+        name: String,
+        connected: bool,
+        battery: Option<u8>,
+        low: bool,
+    },
+    Privacy {
+        mic: bool,
+        app: String,
+    },
+    Wifi {
+        connected: bool,
+        ssid: String,
+    },
     Snip,
-    Download { name: String, path: Option<std::path::PathBuf> },
+    Download {
+        name: String,
+        path: Option<std::path::PathBuf>,
+    },
     TimerDone(Mode),
     Welcome,
     Reminder(crate::calendar::Event),
     AudioDevice(String),
-    Update { version: String, url: String },
+    Update {
+        version: String,
+        url: String,
+    },
     Agent(Alert),
 }
 
@@ -503,7 +528,8 @@ pub struct App {
 
     // Phase 4.
     wifi: wifi::Wifi,
-    bt_devices: Vec<String>,
+    /// Connected Bluetooth devices and their battery level, if known.
+    bt_devices: Vec<(String, Option<u8>)>,
     snip: Option<Box<SnipSession>>,
     shot: Option<Shot>,
     downloads: Vec<downloads::Active>,
@@ -922,6 +948,7 @@ impl App {
         Some(match t {
             Transient::Battery { charging: true, .. } => GREEN,
             Transient::Battery { low: true, .. } => RED,
+            Transient::Bluetooth { low: true, .. } => RED,
             Transient::Bluetooth { .. } | Transient::Wifi { connected: true, .. } => BLUE,
             Transient::Privacy { mic: true, .. } => ORANGE,
             Transient::Privacy { mic: false, .. } => GREEN,
@@ -1431,9 +1458,26 @@ impl App {
             Ev::Bluetooth => {
                 self.bt_devices = bluetooth::connected_devices();
                 self.dirty = true;
-                for (name, connected) in bluetooth::take_events() {
-                    if self.s.bluetooth_hud {
-                        self.show_transient(Transient::Bluetooth { name, connected });
+                for ev in bluetooth::take_events() {
+                    if !self.s.bluetooth_hud {
+                        continue;
+                    }
+                    match ev {
+                        bluetooth::BtEvent::Connection { name, connected, battery } => {
+                            self.show_transient(Transient::Bluetooth { name, connected, battery, low: false });
+                        }
+                        bluetooth::BtEvent::Battery { name, percent, low: true } => {
+                            self.show_transient(Transient::Bluetooth { name, connected: true, battery: Some(percent), low: true });
+                        }
+                        // The level often arrives a moment after connecting:
+                        // fill it into the pop-up that's showing.
+                        bluetooth::BtEvent::Battery { name, percent, low: false } => {
+                            if let Some(Transient::Bluetooth { name: n, connected: true, battery, .. }) = self.transient.as_mut()
+                                && *n == name
+                            {
+                                *battery = Some(percent);
+                            }
+                        }
                     }
                 }
             }

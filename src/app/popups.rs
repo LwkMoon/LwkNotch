@@ -209,10 +209,29 @@ impl App {
                     c.with_alpha(a),
                 );
             }
-            Transient::Bluetooth { name, connected } => {
-                f.icon(GLYPH_BLUETOOTH, icon, 15.0, BLUE.with_alpha(a));
-                let status = if *connected { "Connected" } else { "Disconnected" };
+            Transient::Bluetooth { name, connected, battery, low } => {
+                f.icon(GLYPH_BLUETOOTH, icon, 15.0, if *low { RED } else { BLUE }.with_alpha(a));
                 let sw = 92.0;
+                // Battery: a small gauge and the percentage instead of "Connected".
+                if let (true, Some(pct)) = (*connected, battery) {
+                    let c = if *pct <= 20 { RED } else { GREEN };
+                    let label = if *low { format!("Low  {pct}%") } else { format!("{pct}%") };
+                    let lw = f.measure(&label, 12.5, Weight::Semibold) + 2.0;
+                    let lx = r.right() - pad - lw;
+                    f.text(&label, Rect::new(lx, r.y, lw, r.h), 12.5, Weight::Semibold, Align::Right, c.with_alpha(a));
+                    let gauge = Rect::new(lx - 28.0, r.cy() - 5.5, 22.0, 11.0);
+                    draw_battery(f, gauge, *pct as u32, false, a);
+                    f.text(
+                        name,
+                        Rect::new(text_x, r.y, gauge.x - text_x - 8.0, r.h),
+                        13.0,
+                        Weight::Semibold,
+                        Align::Left,
+                        Color::white(0.95 * a),
+                    );
+                    return;
+                }
+                let status = if *connected { "Connected" } else { "Disconnected" };
                 f.text(
                     name,
                     Rect::new(text_x, r.y, r.right() - pad - sw - text_x - 6.0, r.h),

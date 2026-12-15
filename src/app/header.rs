@@ -94,6 +94,14 @@ impl App {
             right = icon.x - 4.0;
         }
         if !self.bt_devices.is_empty() {
+            // The lowest battery among connected devices that report one.
+            if let Some(pct) = self.bt_devices.iter().filter_map(|d| d.1).min() {
+                let label = format!("{pct}%");
+                let w = f.measure(&label, 10.0, Weight::Semibold) + 2.0;
+                let c = if pct <= 20 { RED } else { Color::white(0.7) };
+                f.text(&label, Rect::new(right - w, header.y, w, header.h), 10.0, Weight::Semibold, Align::Right, c.with_alpha(a));
+                right -= w;
+            }
             let b = Rect::new(right - 18.0, header.y, 18.0, header.h);
             f.icon(GLYPH_BLUETOOTH, b, 11.0, BLUE.with_alpha(a));
             right = b.x;
