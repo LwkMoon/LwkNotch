@@ -6,6 +6,15 @@
 - Keep awake (`Alt+Shift+K`, the cup in the Focus tab, or the tray menu):
   the PC and screen stay on for 30 min, 1 or 2 hours, or until turned off,
   with an amber dot on the small notch.
+- Colour picker (`Alt+Shift+C` or the tray menu): a magnifier over the frozen
+  screen, arrow keys for single pixels, and a click copies the colour as HEX,
+  RGB or HSL. The pop-up shows all three formats and the last 8 colours.
+- Text from screen (`Alt+Shift+T` or the tray menu): drag over any text and
+  Windows' offline OCR reads it and copies it.
+
+### Settings
+- Quick Snip, the colour picker and text from screen are grouped under
+  Screen tools.
 
 ## 0.2.1 (2026-12-15)
 

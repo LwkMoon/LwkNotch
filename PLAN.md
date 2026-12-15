@@ -34,7 +34,7 @@ A Dynamic-Island-style notch for Windows that **never gets in your way** and
 - **v0.2.0** ✅ themes and accents (Windows / album colour), glow, animation speed, clipboard search, output device switching, playing app on the media card, Bluetooth battery levels, mic mute shortcut, Focus Assist, installer, one-click updates, self-repairing paths, winget manifest.
 - **v0.2.1** ✅ silent installs no longer start the app (winget install test).
 
-## v0.3.0: screen tools (planned)
+## v0.3.0: screen tools (built, not released yet)
 
 Three small tools, all off the hot path: nothing runs until you press the
 shortcut, so idle CPU stays at 0%. Built in this order, one commit each.

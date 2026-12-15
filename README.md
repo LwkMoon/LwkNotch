@@ -54,6 +54,12 @@ And also:
   Scroll over the small notch to change the volume.
 - **Quick Snip** (`Alt+Shift+S` or the ✂ button): freeze the screen, drag a box,
   and it's on your clipboard, with Save and Show in folder buttons.
+- **Colour picker** (`Alt+Shift+C`): a magnifier over the frozen screen; click
+  any pixel to copy it as HEX, RGB or HSL. The pop-up shows all three and your
+  last 8 colours.
+- **Text from screen** (`Alt+Shift+T`): drag over any text, even in a picture
+  or a video, and it's copied. It uses the text recognition built into Windows,
+  so it works offline.
 - **Clipboard history:** the last 25 things you copied, text and images. Pin
   favourites; anything password managers mark as private is never recorded.
 - **File shelf:** drag files onto the notch (it peeks open mid-drag), then drag
@@ -101,6 +107,8 @@ Requires Windows 10 (1809 or newer) or Windows 11.
 | `Alt+Shift+S` | Quick Snip |
 | `Alt+Shift+V` | Open the Clipboard tab |
 | `Alt+Shift+M` | Mute / unmute the microphone |
+| `Alt+Shift+C` | Pick a colour from the screen |
+| `Alt+Shift+T` | Copy text from the screen |
 | `Alt+Shift+K` | Keep awake on / off |
 | Scroll over the small notch | Change the volume |
 | Scroll in the open notch | Scroll lists (clipboard, shelf, settings) |
@@ -174,6 +182,9 @@ Highlights:
 | `keep_awake_hotkey` | `"Alt+Shift+K"` | Keep awake on / off (`""` to disable) |
 | `keep_awake_minutes` | `60` | How long Keep awake lasts (`0` = until turned off) |
 | `keep_awake_screen` | `true` | Keep the screen on too, not just the PC |
+| `colour_hotkey` | `"Alt+Shift+C"` | Colour picker (`""` to disable) |
+| `colour_format` | `"hex"` | How picked colours are copied: `"hex"`, `"rgb"` or `"hsl"` |
+| `text_hotkey` | `"Alt+Shift+T"` | Text from screen (`""` to disable) |
 
 Other data stays next to it: pinned clipboard items (`pins.json`), the shelf
 (`shelf.json`), the quick note (`note.txt`) and caches.
