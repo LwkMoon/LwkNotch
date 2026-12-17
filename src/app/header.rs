@@ -2,6 +2,7 @@
 //! its name), status icons and actions on the right.
 
 use super::*;
+use crate::radios::{self, Kind};
 
 impl Tab {
     pub(super) const ALL: [Tab; 7] = [Tab::Home, Tab::Calendar, Tab::Ai, Tab::Clipboard, Tab::Shelf, Tab::Focus, Tab::Github];
@@ -93,28 +94,56 @@ impl App {
             draw_battery(f, icon, pct, self.on_ac == Some(true), a);
             right = icon.x - 4.0;
         }
-        if !self.bt_devices.is_empty() {
+        // Bluetooth and Wi-Fi: click to turn the radio on or off. Off shows
+        // a dim icon with a slash.
+        let bt_radio = radios::state(Kind::Bluetooth);
+        if bt_radio.is_some() || !self.bt_devices.is_empty() {
+            let on = bt_radio != Some(false);
+            let start = right;
             // The lowest battery among connected devices that report one.
-            if let Some(pct) = self.bt_devices.iter().filter_map(|d| d.1).min() {
+            if on && let Some(pct) = self.bt_devices.iter().filter_map(|d| d.1).min() {
                 let label = format!("{pct}%");
                 let w = f.measure(&label, 10.0, Weight::Semibold) + 2.0;
                 let c = if pct <= 20 { RED } else { Color::white(0.7) };
                 f.text(&label, Rect::new(right - w, header.y, w, header.h), 10.0, Weight::Semibold, Align::Right, c.with_alpha(a));
                 right -= w;
             }
-            let b = Rect::new(right - 18.0, header.y, 18.0, header.h);
-            f.icon(GLYPH_BLUETOOTH, b, 11.0, BLUE.with_alpha(a));
-            right = b.x;
+            let icon = Rect::new(right - 20.0, header.y, 20.0, header.h);
+            let hit = Rect::new(icon.x, header.y - 1.0, start - icon.x, 24.0);
+            let btn = Btn::Radio(Kind::Bluetooth);
+            if bt_radio.is_some() && self.hovered_btn == Some(btn) {
+                f.fill_round(hit, 12.0, Color::white(0.12 * a));
+            }
+            let c = if on { BLUE } else { Color::white(0.4) };
+            f.icon(GLYPH_BLUETOOTH, icon, 11.0, c.with_alpha(a));
+            if !on {
+                radio_off_slash(f, icon, a);
+            }
+            if bt_radio.is_some() {
+                self.buttons.push((hit, btn));
+            }
+            right = icon.x;
         }
-        if self.wifi.present {
-            let b = Rect::new(right - 20.0, header.y, 20.0, header.h);
-            if self.wifi.connected {
+        let wifi_radio = radios::state(Kind::Wifi);
+        if self.wifi.present || wifi_radio.is_some() {
+            let b = Rect::new(right - 22.0, header.y, 22.0, header.h);
+            let btn = Btn::Radio(Kind::Wifi);
+            if wifi_radio.is_some() && self.hovered_btn == Some(btn) {
+                f.fill_circle(b.cx(), b.cy(), 12.0, Color::white(0.12 * a));
+            }
+            if wifi_radio == Some(false) {
+                f.icon(GLYPH_WIFI[3], b, 12.0, Color::white(0.3 * a));
+                radio_off_slash(f, b, a);
+            } else if self.wifi.connected {
                 let level = ((self.wifi.signal as f32 / 100.0) * 3.0).round() as usize;
                 // Faint full fan behind, the current strength on top.
                 f.icon(GLYPH_WIFI[3], b, 12.0, Color::white(0.22 * a));
                 f.icon(GLYPH_WIFI[level.min(3)], b, 12.0, Color::white(0.85 * a));
             } else {
                 f.icon(GLYPH_WIFI[3], b, 12.0, Color::white(0.22 * a));
+            }
+            if wifi_radio.is_some() {
+                self.buttons.push((Rect::new(b.x, header.y - 1.0, b.w, 24.0), btn));
             }
             right = b.x - 2.0;
         }
@@ -140,4 +169,9 @@ impl App {
             self.buttons.push((b, Btn::Agent));
         }
     }
+}
+
+/// The slash across a Wi-Fi / Bluetooth icon whose radio is off.
+fn radio_off_slash(f: &mut Frame, r: Rect, a: f32) {
+    f.line(r.cx() - 6.0, r.cy() + 6.0, r.cx() + 6.0, r.cy() - 6.0, Color::white(0.75 * a), 1.4);
 }

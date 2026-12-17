@@ -61,6 +61,8 @@ And also:
   or a video, and it's copied. It uses the text recognition built into Windows,
   so it works offline. Images in the clipboard history have a button that
   copies their text too.
+- **Wi-Fi and Bluetooth switches:** click their icons in the open notch to
+  turn them on or off.
 - **A button for every shortcut:** the colour picker and text from screen sit
   next to the clipboard search, the microphone mute is in the Sound panel, and
   all of them are in the tray menu.

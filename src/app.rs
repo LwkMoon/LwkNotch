@@ -77,6 +77,7 @@ const WM_APP_MIC: u32 = WM_APP + 18;
 /// Sent by `lwknotch --quit` (the installer) to close the app cleanly.
 pub const WM_APP_QUIT: u32 = WM_APP + 19;
 const WM_APP_OCR: u32 = WM_APP + 20;
+const WM_APP_RADIO: u32 = WM_APP + 21;
 pub const WINDOW_CLASS: PCWSTR = w!("LwkNotchWindow");
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
@@ -144,6 +145,8 @@ enum Ev {
     Mic,
     Quit,
     Ocr,
+    /// Wi-Fi or Bluetooth was turned on or off.
+    Radio,
 }
 
 thread_local! {
@@ -201,6 +204,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             WM_APP_MIC => push(Ev::Mic),
             WM_APP_QUIT => push(Ev::Quit),
             WM_APP_OCR => push(Ev::Ocr),
+            WM_APP_RADIO => push(Ev::Radio),
             WM_LBUTTONDOWN => push(Ev::MouseDown(lo(lp), hi(lp))),
             WM_MOUSEMOVE => push(Ev::MouseMove(lo(lp), hi(lp))),
             WM_MOUSELEAVE => push(Ev::MouseLeave),
@@ -424,6 +428,8 @@ enum Btn {
     ClipColour,
     ClipScreenText,
     MicMute,
+    /// The Wi-Fi / Bluetooth icons in the header: turn the radio on or off.
+    Radio(crate::radios::Kind),
     ClipClear,
     Field(Field),
     GithubRefresh,
@@ -508,6 +514,7 @@ pub struct App {
     gfx: Option<Gfx>,
     tray: tray::Tray,
     media: Media,
+    radios: crate::radios::Radios,
     info: MediaInfo,
     s: Settings,
     settings_error: Option<String>,
@@ -665,6 +672,7 @@ impl App {
             let (s, settings_error) = settings::load();
             let tray = tray::Tray::new(owner, WM_APP_TRAY);
             let media = Media::start(hwnd, WM_APP_MEDIA);
+            let radios = crate::radios::Radios::start(hwnd, WM_APP_RADIO);
             audio::start(hwnd, WM_APP_VOLUME);
             crate::mic::start(hwnd, WM_APP_MIC);
             power::register(hwnd);
@@ -678,6 +686,7 @@ impl App {
                 gfx: Some(gfx),
                 tray,
                 media,
+                radios,
                 info: MediaInfo::default(),
                 settings_error,
                 mon: Monitor::default(),
@@ -1522,6 +1531,7 @@ impl App {
             Ev::Settings => self.reload_settings(),
             Ev::Quit => self.quit(),
             Ev::Ocr => self.on_ocr(),
+            Ev::Radio => self.dirty = true,
             Ev::Mic => {
                 let (present, muted) = crate::mic::state();
                 let (was_present, was_muted) = self.mic;
@@ -1875,6 +1885,7 @@ impl App {
             }
             Btn::ClipColour => self.start_colour_pick(),
             Btn::ClipScreenText => self.start_text_pick(),
+            Btn::Radio(k) => self.radios.toggle(k),
             Btn::MicMute => {
                 if !crate::mic::toggle() {
                     self.show_transient(Transient::Mic(None));

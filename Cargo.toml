@@ -17,6 +17,7 @@ version = "0.62"
 features = [
     "Devices_Bluetooth",
     "Devices_Enumeration",
+    "Devices_Radios",
     "Foundation",
     "Foundation_Collections",
     "Globalization",

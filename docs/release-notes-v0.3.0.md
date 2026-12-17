@@ -19,6 +19,9 @@ Still one small native app that uses **0% CPU when idle**. None of the new tools
 **A button for every shortcut**
 - The colour picker and text from screen sit next to the clipboard search, the microphone mute is in the Sound panel, and all of them are in the tray menu too.
 
+**Wi-Fi and Bluetooth switches**
+- Click the Wi-Fi or Bluetooth icon in the open notch to turn it on or off. The Bluetooth icon now shows whenever your PC has Bluetooth, dimmed with a slash while it's off.
+
 **Keep awake** (`Alt+Shift+K`)
 - Stops your PC from sleeping for 30 minutes, 1 or 2 hours, or until you turn it off. The screen stays on too, unless you switch that off.
 - Turn it on from the shortcut, the cup in the Focus tab or the tray menu. An amber dot shows on the small notch while it's on.

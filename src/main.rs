@@ -28,6 +28,7 @@ mod ocr;
 mod osd;
 mod power;
 mod privacy;
+mod radios;
 mod settings;
 mod shape;
 mod shell;

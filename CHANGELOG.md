@@ -16,6 +16,9 @@
 - Every shortcut now has a button too: the colour picker and text from screen
   sit next to the clipboard search, and the microphone mute is in the Sound
   panel and the tray menu.
+- Click the Wi-Fi or Bluetooth icon in the open notch to turn it on or off.
+  The Bluetooth icon now shows whenever the PC has Bluetooth, dimmed with a
+  slash while it's off.
 
 ### Settings
 - Quick Snip, the colour picker and text from screen are grouped under
