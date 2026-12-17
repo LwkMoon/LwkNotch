@@ -1,12 +1,12 @@
 {
-    "version": "0.2.2",
+    "version": "0.3.0",
     "description": "A lightweight Dynamic-Island-style notch for Windows that gets out of your way.",
     "homepage": "https://github.com/LwkMoon/LwkNotch",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/LwkMoon/LwkNotch/releases/download/v0.2.2/lwknotch.exe",
-            "hash": "d0db4fb818e15928b560dc50f46f71a3ba8991b62db9857f4a493890e1a33272"
+            "url": "https://github.com/LwkMoon/LwkNotch/releases/download/v0.3.0/lwknotch.exe",
+            "hash": "71a77f601d1a984eb7beeb502c7375cf7ba9bb9d36b6a7272a1e7e0c9d48f587"
         }
     },
     "bin": "lwknotch.exe",
