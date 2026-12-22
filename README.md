@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icon-512.png" width="96" alt="LwkNotch icon">
+<picture><source media="(max-width:600px) and (prefers-color-scheme:dark)" srcset=".github/banner/banner-phone-dark.svg"><source media="(max-width:600px)" srcset=".github/banner/banner-phone-light.svg"><source media="(prefers-color-scheme: dark)" srcset=".github/banner/banner-dark.svg"><source media="(prefers-color-scheme: light)" srcset=".github/banner/banner-light.svg"><img src=".github/banner/banner-dark.svg" width="100%" alt="LwkNotch: A Dynamic Island style notch for Windows. One native exe, 0% CPU when idle."></picture>
 
 # LwkNotch
 
