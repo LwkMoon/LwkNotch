@@ -19,6 +19,8 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
 
 pub const THEMES: &[Theme] = &[
     Theme { id: "midnight", name: "Midnight", bg: rgb(0, 0, 0), accent: "#D97757" },
+    // Black and gold, the same as LwkDock's Gold Moon.
+    Theme { id: "lwkmoon", name: "LwkMoon", bg: rgb(11, 10, 9), accent: "#E9A23D" },
     Theme { id: "graphite", name: "Graphite", bg: rgb(28, 28, 32), accent: "#64D2FF" },
     Theme { id: "ocean", name: "Ocean", bg: rgb(4, 18, 34), accent: "#0A84FF" },
     Theme { id: "forest", name: "Forest", bg: rgb(5, 22, 13), accent: "#30D158" },
@@ -124,6 +126,7 @@ mod tests {
     fn theme_lookup() {
         assert_eq!(get("Ocean").name, "Ocean");
         assert_eq!(get("nope").id, "midnight");
+        assert_eq!(to_hex(get("lwkmoon").bg), "#0B0A09");
         for t in THEMES {
             assert!(parse_hex(t.accent).is_some(), "{}", t.id);
         }

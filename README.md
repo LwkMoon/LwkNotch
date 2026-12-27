@@ -159,7 +159,7 @@ Highlights:
 |---|---|---|
 | `style` | `"glass"` | `"glass"` (dark translucent) or `"solid"` (black) |
 | `glass_tint` | `0.86` | Darkness of the glass, 0–1 |
-| `theme` | `"midnight"` | Colour theme: `midnight`, `graphite`, `ocean`, `forest`, `rose`, `sunset`, `lavender`, `mono` |
+| `theme` | `"midnight"` | Colour theme: `midnight`, `lwkmoon`, `graphite`, `ocean`, `forest`, `rose`, `sunset`, `lavender`, `mono` |
 | `accent_color` | `"#D97757"` | Highlight color (today, timer, buttons) |
 | `accent_source` | `"custom"` | `"custom"` (uses `accent_color`), `"windows"` (the Windows accent colour) or `"album"` (the album art's colour while music plays) |
 | `glow` | `false` | Thin accent glow around the notch; pop-ups glow in their own colour |

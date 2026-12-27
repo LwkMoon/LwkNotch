@@ -122,7 +122,7 @@ pub struct Settings {
     /// "custom" (accent_color), "windows" (the Windows accent colour) or
     /// "album" (the album art's colour while music plays).
     pub accent_source: AccentSource,
-    /// Colour theme: midnight, graphite, ocean, forest, rose, sunset, lavender, mono.
+    /// Colour theme: midnight, lwkmoon, graphite, ocean, forest, rose, sunset, lavender, mono.
     pub theme: String,
     /// Thin accent glow around the notch (pop-ups glow in their own colour).
     pub glow: bool,
