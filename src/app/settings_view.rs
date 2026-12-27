@@ -315,7 +315,8 @@ impl App {
                 Swatch::Theme => {
                     let Some(t) = THEMES.get(i) else { continue };
                     f.fill_round(chip, 8.0, t.bg.with_alpha(a));
-                    f.stroke_round(chip, 8.0, Color::white(if hover { 0.4 } else { 0.18 } * a), 1.0);
+                    let edge = t.rim.map_or(Color::white(if hover { 0.4 } else { 0.18 }), |(rim, _)| rim);
+                    f.stroke_round(chip, 8.0, edge.with_alpha(a), 1.0);
                     if let Some(c) = crate::theme::parse_hex(t.accent) {
                         f.fill_circle(cx, cy, 5.5, c.with_alpha(a));
                     }

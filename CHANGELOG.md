@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Features
-- LwkMoon theme: black and gold, the same look as LwkDock.
+- LwkMoon theme: warm black with a thin gold rim, the same look as LwkDock.
 
 ## 0.3.0 (2026-12-17)
 

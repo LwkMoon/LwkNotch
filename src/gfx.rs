@@ -409,18 +409,26 @@ impl Frame<'_> {
 
     /// Fill a closed polygon (used for the notch outline).
     pub fn fill_polygon(&mut self, pts: &[(f32, f32)], c: Color) {
-        if let Some(geo) = self.polygon(pts) {
+        if let Some(geo) = self.polygon(pts, true) {
             unsafe { self.t.FillGeometry(&geo, self.brush(c), None) };
         }
     }
 
     pub fn stroke_polygon(&mut self, pts: &[(f32, f32)], c: Color, width: f32) {
-        if let Some(geo) = self.polygon(pts) {
+        if let Some(geo) = self.polygon(pts, true) {
             unsafe { self.t.DrawGeometry(&geo, self.brush(c), width, None) };
         }
     }
 
-    fn polygon(&self, pts: &[(f32, f32)]) -> Option<ID2D1PathGeometry> {
+    /// Stroke the points without closing them (the notch's rim, which leaves
+    /// the screen edge alone).
+    pub fn stroke_open(&mut self, pts: &[(f32, f32)], c: Color, width: f32) {
+        if let Some(geo) = self.polygon(pts, false) {
+            unsafe { self.t.DrawGeometry(&geo, self.brush(c), width, None) };
+        }
+    }
+
+    fn polygon(&self, pts: &[(f32, f32)], closed: bool) -> Option<ID2D1PathGeometry> {
         if pts.len() < 3 {
             return None;
         }
@@ -428,9 +436,9 @@ impl Frame<'_> {
             let geo = self.g.factory.CreatePathGeometry().ok()?;
             let sink = geo.Open().ok()?;
             let v: Vec<Vector2> = pts.iter().map(|&(x, y)| Vector2 { X: x, Y: y }).collect();
-            sink.BeginFigure(v[0], D2D1_FIGURE_BEGIN_FILLED);
+            sink.BeginFigure(v[0], if closed { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW });
             sink.AddLines(&v[1..]);
-            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.EndFigure(if closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
             sink.Close().ok()?;
             Some(geo)
         }

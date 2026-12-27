@@ -2100,15 +2100,22 @@ impl App {
 
     #[allow(clippy::too_many_arguments)]
     fn draw(&mut self, f: &mut Frame, outline: &[(f32, f32)], cx: f32, top: f32, w: f32, h: f32, p: f32) {
+        let t = theme::get(&self.s.theme);
         match self.s.style {
             Style::Glass => {
                 // Over an app (peek / pop-up) the glass gets darker so the text
                 // behind doesn't compete; over the desktop it stays lighter.
                 let tint = if self.covered { self.s.glass_tint.max(0.94) } else { self.s.glass_tint };
-                f.fill_polygon(outline, theme::get(&self.s.theme).bg.with_alpha(tint));
-                f.stroke_polygon(outline, Color::white(0.08), 1.0);
+                f.fill_polygon(outline, t.bg.with_alpha(tint));
+                if t.rim.is_none() {
+                    f.stroke_polygon(outline, Color::white(0.08), 1.0);
+                }
             }
-            Style::Solid => f.fill_polygon(outline, theme::get(&self.s.theme).bg),
+            Style::Solid => f.fill_polygon(outline, t.bg),
+        }
+        if let Some((rim, halo)) = t.rim {
+            f.stroke_open(outline, halo, 4.0);
+            f.stroke_open(outline, rim, 1.0);
         }
         if self.s.glow {
             let c = self.transient.as_ref().and_then(|t| self.transient_tint(t)).unwrap_or_else(|| self.accent());
