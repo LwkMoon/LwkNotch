@@ -123,6 +123,11 @@ pub struct Gfx {
     image_cache: HashMap<u64, ID2D1Bitmap>,
     round_stroke: Option<ID2D1StrokeStyle>,
     dpi: f32,
+    /// Drawn in place of white (text, icons, highlights) when the theme has its
+    /// own ink, such as LwkMoon's cream.
+    pub ink: Option<Color>,
+    /// Colours from the screen are drawn as they are, never as ink.
+    exact: bool,
 }
 
 impl Gfx {
@@ -144,6 +149,8 @@ impl Gfx {
                 text_font,
                 icon_font,
                 image_cache: HashMap::new(),
+                ink: None,
+                exact: false,
                 round_stroke: None,
                 dpi: 96.0,
             })
@@ -362,7 +369,16 @@ pub struct Frame<'a> {
 }
 
 impl Frame<'_> {
+    /// Draw colours exactly (a picked colour), not white as the theme's ink.
+    pub fn exact(&mut self, on: bool) {
+        self.g.exact = on;
+    }
+
     fn brush(&self, c: Color) -> &ID2D1SolidColorBrush {
+        let c = match self.g.ink {
+            Some(ink) if !self.g.exact && c.r >= 1.0 && c.g >= 1.0 && c.b >= 1.0 => ink.with_alpha(c.a),
+            _ => c,
+        };
         let b = self.g.brush.as_ref().unwrap();
         unsafe { b.SetColor(&c.d2d()) };
         b

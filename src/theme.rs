@@ -14,6 +14,8 @@ pub struct Theme {
     /// A coloured rim and a soft halo around the notch, in place of the faint
     /// white edge (LwkMoon's gold, like LwkDock).
     pub rim: Option<(Color, Color)>,
+    /// Text and icons in place of white (LwkMoon's cream, like LwkDock's menu bar).
+    pub ink: Option<Color>,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
@@ -26,19 +28,22 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Color {
 
 /// LwkDock's Gold Moon: the amber rim (#F4C877) as strong as on its menu bar,
 /// with a faint gold halo (#E9A23D).
+/// LwkDock's cream ink (#FFE3B0).
+const CREAM: Color = rgb(0xFF, 0xE3, 0xB0);
+
 const GOLD_RIM: (Color, Color) = (rgba(0xF4, 0xC8, 0x77, 0.45), rgba(0xE9, 0xA2, 0x3D, 0.14));
 
 pub const THEMES: &[Theme] = &[
-    Theme { id: "midnight", name: "Midnight", bg: rgb(0, 0, 0), accent: "#D97757", rim: None },
+    Theme { id: "midnight", name: "Midnight", bg: rgb(0, 0, 0), accent: "#D97757", rim: None, ink: None },
     // Black and gold, the same as LwkDock's Gold Moon.
-    Theme { id: "lwkmoon", name: "LwkMoon", bg: rgb(11, 10, 9), accent: "#E9A23D", rim: Some(GOLD_RIM) },
-    Theme { id: "graphite", name: "Graphite", bg: rgb(28, 28, 32), accent: "#64D2FF", rim: None },
-    Theme { id: "ocean", name: "Ocean", bg: rgb(4, 18, 34), accent: "#0A84FF", rim: None },
-    Theme { id: "forest", name: "Forest", bg: rgb(5, 22, 13), accent: "#30D158", rim: None },
-    Theme { id: "rose", name: "Rose", bg: rgb(28, 8, 17), accent: "#FF6482", rim: None },
-    Theme { id: "sunset", name: "Sunset", bg: rgb(30, 14, 4), accent: "#FF9F0A", rim: None },
-    Theme { id: "lavender", name: "Lavender", bg: rgb(17, 11, 30), accent: "#BF5AF2", rim: None },
-    Theme { id: "mono", name: "Mono", bg: rgb(0, 0, 0), accent: "#F2F2F7", rim: None },
+    Theme { id: "lwkmoon", name: "LwkMoon", bg: rgb(11, 10, 9), accent: "#E9A23D", rim: Some(GOLD_RIM), ink: Some(CREAM) },
+    Theme { id: "graphite", name: "Graphite", bg: rgb(28, 28, 32), accent: "#64D2FF", rim: None, ink: None },
+    Theme { id: "ocean", name: "Ocean", bg: rgb(4, 18, 34), accent: "#0A84FF", rim: None, ink: None },
+    Theme { id: "forest", name: "Forest", bg: rgb(5, 22, 13), accent: "#30D158", rim: None, ink: None },
+    Theme { id: "rose", name: "Rose", bg: rgb(28, 8, 17), accent: "#FF6482", rim: None, ink: None },
+    Theme { id: "sunset", name: "Sunset", bg: rgb(30, 14, 4), accent: "#FF9F0A", rim: None, ink: None },
+    Theme { id: "lavender", name: "Lavender", bg: rgb(17, 11, 30), accent: "#BF5AF2", rim: None, ink: None },
+    Theme { id: "mono", name: "Mono", bg: rgb(0, 0, 0), accent: "#F2F2F7", rim: None, ink: None },
 ];
 
 /// Accent swatches in settings (a "Windows" swatch follows them).

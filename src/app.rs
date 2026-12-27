@@ -2094,6 +2094,7 @@ impl App {
         // The layered window's per-pixel alpha is the shape: transparent
         // pixels are click-through, so no window region is needed.
         let mut gfx = self.gfx.take().unwrap();
+        gfx.ink = theme::get(&self.s.theme).ink;
         gfx.frame(|f| self.draw(f, &outline, cx, top, w, h, p));
         self.gfx = Some(gfx);
     }

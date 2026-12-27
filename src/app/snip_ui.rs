@@ -354,7 +354,9 @@ impl App {
     pub(super) fn draw_colour_popup(&mut self, f: &mut Frame, r: Rect, rgb: [u8; 3], copied: Option<Format>, a: f32) {
         let c = colour_of(rgb);
         let sw = Rect::new(r.x + 16.0, r.y + 16.0, 52.0, r.h - 32.0);
+        f.exact(true);
         f.fill_round(sw, 12.0, c.with_alpha(a));
+        f.exact(false);
         f.stroke_round(sw, 12.0, Color::white(0.2 * a), 1.0);
         let tx = sw.right() + 14.0;
         let title = if copied.is_some() { "Colour copied" } else { "Couldn't copy the colour" };
@@ -371,7 +373,9 @@ impl App {
             } else if self.hovered_btn == Some(btn) {
                 f.fill_circle(cx, cy, 8.5, Color::white(0.16 * a));
             }
+            f.exact(true);
             f.fill_circle(cx, cy, 6.0, colour_of(rc).with_alpha(a));
+            f.exact(false);
             self.buttons.push((Rect::new(cx - 8.5, cy - 8.5, 17.0, 17.0), btn));
         }
 
