@@ -68,6 +68,14 @@ pub fn get(id: &str) -> &'static Theme {
     &THEMES[index(id)]
 }
 
+impl Theme {
+    /// A theme with its own ink keeps its accent for the music too, instead of
+    /// the album art's colour (LwkMoon's visualizer and progress bar are gold).
+    pub fn music_colour(&self) -> Option<Color> {
+        self.ink.and(parse_hex(self.accent))
+    }
+}
+
 /// "#D97757" → Color.
 pub fn parse_hex(s: &str) -> Option<Color> {
     let h = s.trim().trim_start_matches('#');
@@ -143,6 +151,8 @@ mod tests {
         assert_eq!(get("Ocean").name, "Ocean");
         assert_eq!(get("nope").id, "midnight");
         assert_eq!(to_hex(get("lwkmoon").bg), "#0B0A09");
+        assert_eq!(get("lwkmoon").music_colour().map(to_hex).as_deref(), Some("#E9A23D"));
+        assert!(get("midnight").music_colour().is_none());
         for t in THEMES {
             assert!(parse_hex(t.accent).is_some(), "{}", t.id);
         }

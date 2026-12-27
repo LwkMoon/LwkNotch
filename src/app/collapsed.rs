@@ -88,7 +88,7 @@ impl App {
             None => f.icon(GLYPH_MUSIC, art, 12.0, Color::white(0.7 * a)),
         }
         // Visualizer bars on the right.
-        let accent = self.info.accent.unwrap_or(Color::white(0.9));
+        let accent = crate::theme::get(&self.s.theme).music_colour().or(self.info.accent).unwrap_or(Color::white(0.9));
         let bars = 4;
         let bw = 3.0;
         let gap = 2.5;

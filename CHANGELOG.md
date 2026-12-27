@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-27)
 
 ### Features
 - LwkMoon theme: warm black with a thin gold rim, the same look as LwkDock.
+  Text and icons turn cream and the music visualizer and progress bar are gold.
 
 ## 0.3.0 (2026-12-17)
 

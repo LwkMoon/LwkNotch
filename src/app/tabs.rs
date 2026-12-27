@@ -102,7 +102,7 @@ impl App {
         f.text(&byline, Rect::new(col_x, content_y + 24.0, col_w, 18.0), 12.5, Weight::Regular, Align::Left, Color::white(0.58 * a));
 
         // Progress.
-        let accent = self.info.accent.unwrap_or(Color::white(0.9));
+        let accent = crate::theme::get(&self.s.theme).music_colour().or(self.info.accent).unwrap_or(Color::white(0.9));
         let bar_y = content_y + 52.0;
         if self.info.duration > 0.5 {
             let pos = self.info.position_now();
