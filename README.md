@@ -101,6 +101,12 @@ With [Scoop](https://scoop.sh):
 scoop install https://raw.githubusercontent.com/LwkMoon/LwkNotch/main/packaging/scoop/lwknotch.json
 ```
 
+With winget:
+
+```powershell
+winget install LwkMoon.LwkNotch
+```
+
 Requires Windows 10 (1809 or newer) or Windows 11.
 
 ## Using it
